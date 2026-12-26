@@ -92,13 +92,20 @@ describe("checker engine", () => {
     expect(isHeartbeatExpired(hb, base + 91_000)).toBe(true);
   });
 
-  it("parses SSL expiry from crt.sh JSON and falls back cleanly on error", async () => {
+  it("parses SSL expiry from CT logs with CertSpotter -> crt.sh fallback", async () => {
     const futureIso = new Date(Date.now() + 45 * 86400_000).toISOString();
     const okFetch: typeof fetch = async () =>
       new Response(JSON.stringify([{ not_after: futureIso }]), { status: 200 });
     const exp = await lookupSslExpiryMs("example.com", okFetch);
     expect(exp).not.toBeNull();
     expect(exp!).toBeGreaterThan(Date.now());
+
+    // Primary (CertSpotter) fails -> falls back to crt.sh
+    const fallbackFetch: typeof fetch = async (input) => {
+      if (String(input).includes("certspotter")) return new Response("rate limited", { status: 429 });
+      return new Response(JSON.stringify([{ not_after: futureIso }]), { status: 200 });
+    };
+    expect(await lookupSslExpiryMs("example.com", fallbackFetch)).not.toBeNull();
 
     const failFetch: typeof fetch = async () => new Response("rate limited", { status: 429 });
     expect(await lookupSslExpiryMs("example.com", failFetch)).toBeNull();

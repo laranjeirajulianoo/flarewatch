@@ -54,20 +54,18 @@ export async function performHttpCheck(monitor: MonitorRow, fetchImpl: typeof fe
   }
 }
 
-/**
- * Checks SSL expiry for an HTTPS hostname using crt.sh public CT logs (max once per 24h).
- * Non-blocking fallback: returns null if unavailable so uptime checks are never affected.
- */
-export async function lookupSslExpiryMs(hostname: string, fetchImpl: typeof fetch = fetch): Promise<number | null> {
+const SSL_RETRY_BACKOFF_MS = 15 * 60 * 1000;
+
+async function fetchCtExpiryMs(url: string, timeoutMs: number, fetchImpl: typeof fetch): Promise<number | null> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(`https://crt.sh/?q=${encodeURIComponent(hostname)}&output=json`, {
+    const res = await fetchImpl(url, {
       headers: { Accept: "application/json", "User-Agent": "FlareWatch/0.1" },
       signal: controller.signal,
     });
     if (!res.ok) return null;
-    const certs = (await res.json()) as Array<{ not_after?: string; common_name?: string }>;
+    const certs = (await res.json()) as Array<{ not_after?: string }>;
     if (!Array.isArray(certs) || certs.length === 0) return null;
 
     const now = Date.now();
@@ -85,6 +83,21 @@ export async function lookupSslExpiryMs(hostname: string, fetchImpl: typeof fetc
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Checks SSL expiry for an HTTPS hostname using public CT logs (CertSpotter primary, crt.sh fallback).
+ * Non-blocking fallback: returns null if both are unavailable so uptime checks are never affected.
+ */
+export async function lookupSslExpiryMs(hostname: string, fetchImpl: typeof fetch = fetch): Promise<number | null> {
+  const q = encodeURIComponent(hostname);
+  const certSpotter = await fetchCtExpiryMs(
+    `https://api.certspotter.com/v1/issuances?domain=${q}&include_subdomains=false&expand=dns_names`,
+    4000,
+    fetchImpl,
+  );
+  if (certSpotter !== null) return certSpotter;
+  return fetchCtExpiryMs(`https://crt.sh/?q=${q}&output=json`, 5000, fetchImpl);
 }
 
 export function isHeartbeatExpired(monitor: MonitorRow, nowMs: number): boolean {
@@ -178,12 +191,13 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
         let sslLastCheckedAt = monitor.ssl_last_checked_at;
         let sslAlerted = monitor.ssl_alerted;
 
-        // Rate-limit SSL checks to max 3 per cron run and once per 24h per HTTPS monitor
+        // Rate-limit SSL checks to max 3 per cron run: 24h when known, 15m retry when previously unavailable
+        const sslCooldownMs = sslExpiresAt ? DAY_MS : SSL_RETRY_BACKOFF_MS;
         if (
           monitor.check_ssl === 1 &&
           monitor.url?.startsWith("https://") &&
           sslChecked < 3 &&
-          (!sslLastCheckedAt || nowMs - sslLastCheckedAt > DAY_MS)
+          (!sslLastCheckedAt || nowMs - sslLastCheckedAt > sslCooldownMs)
         ) {
           sslChecked++;
           try {
