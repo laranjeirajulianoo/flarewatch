@@ -55,7 +55,7 @@ export function renderStatusPage(
     </section>
 
     <footer class="credit-footer">
-      <a href="https://github.com/laranjeirajulianoo/flarewatch" target="_blank" rel="noopener">
+      <a href="https://laranjeirajulianoo.github.io/flarewatch/" target="_blank" rel="noopener">
         ${LOGO_SVG_SM}<span>Powered by FlareWatch</span>
       </a>
     </footer>

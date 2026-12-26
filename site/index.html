@@ -61,7 +61,7 @@
           title="Toggle light/dark mode"
         >
           <span class="ic-sun" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           </span>
           <span class="ic-moon" aria-hidden="true">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
@@ -83,97 +83,88 @@
   <main id="main">
     <!-- Hero -->
     <section class="hero" id="top">
-      <div class="container hero-grid">
-        <div>
-          <p class="eyebrow">Open-Source Status &amp; Monitoring</p>
-          <h1>Zero-VPS uptime, heartbeat &amp; SSL monitoring.</h1>
-          <p class="hero-lead">
-            FlareWatch runs a calm, themeable public status page, dead-man's switch heartbeats,
-            SSL certificate expiry alerts, and a live Web Admin UI — from the same TypeScript
-            codebase on <strong>Cloudflare Workers + D1</strong>, standalone <strong>Node.js</strong>,
-            or <strong>Docker</strong>.
-          </p>
-          <div class="hero-cta">
-            <a class="btn btn-primary btn-lg" href="#deploy">Deploy in 3 minutes</a>
-            <a class="btn btn-lg" href="#preview">Try the 5 built-in themes</a>
+      <div class="container">
+        <div class="hero-top">
+          <div>
+            <p class="eyebrow">Open-Source Status &amp; Monitoring</p>
+            <h1>Zero-VPS uptime, heartbeat &amp; SSL monitoring.</h1>
+          </div>
+          <div class="hero-aside">
+            <p class="hero-lead">
+              A calm, themeable public status page, dead-man's switch heartbeats, SSL expiry alerts,
+              and a live Web Admin UI — running on <strong>Cloudflare Workers + D1</strong>,
+              standalone <strong>Node.js 22+</strong>, or <strong>Docker</strong>.
+            </p>
+            <div class="hero-cta">
+              <a class="btn btn-primary btn-lg" href="#deploy">Deploy in 3 minutes</a>
+              <a class="btn btn-lg" href="#architecture">How it works</a>
+            </div>
           </div>
         </div>
 
-        <div class="hero-metrics" aria-label="Key technical specs">
-          <div class="metric-card">
-            <span class="metric-k">Hosting Cost</span>
-            <span class="metric-v num">$0 / mo</span>
-            <span class="metric-s">Fits Cloudflare Workers + D1 Free Tier</span>
+        <div class="spec-strip" aria-label="Key technical specs">
+          <div class="spec-cell">
+            <span class="spec-k">Hosting Cost</span>
+            <span class="spec-v num">$0 / mo</span>
+            <span class="spec-s">Cloudflare Workers + D1 Free Tier</span>
           </div>
-          <div class="metric-card">
-            <span class="metric-k">Node Bundle</span>
-            <span class="metric-v num">~128 KB</span>
-            <span class="metric-s">Single minified file, native node:sqlite</span>
+          <div class="spec-cell">
+            <span class="spec-k">Node Bundle</span>
+            <span class="spec-v num">~128 KB</span>
+            <span class="spec-s">Single minified file, native SQLite</span>
           </div>
-          <div class="metric-card">
-            <span class="metric-k">Config Changes</span>
-            <span class="metric-v">Zero Redeploy</span>
-            <span class="metric-s">Monitors, webhooks, branding &amp; themes in DB</span>
+          <div class="spec-cell">
+            <span class="spec-k">Live Admin</span>
+            <span class="spec-v">Zero Redeploy</span>
+            <span class="spec-s">Monitors, webhooks &amp; themes in DB</span>
           </div>
-          <div class="metric-card">
-            <span class="metric-k">Accessibility</span>
-            <span class="metric-v">WCAG 2.1 AA</span>
-            <span class="metric-s">Contrast-verified themes + Playwright axe audit</span>
+          <div class="spec-cell">
+            <span class="spec-k">Accessibility</span>
+            <span class="spec-v">WCAG 2.1 AA</span>
+            <span class="spec-s">Contrast-checked themes + axe audit</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Interactive Theme & UI Preview -->
-    <section class="section" id="preview">
+    <!-- Interactive Theme & UI Preview (immediately visible at the fold) -->
+    <section class="section section-preview" id="preview" aria-label="Interactive UI and theme preview">
       <div class="container">
-        <div class="section-head">
-          <div>
-            <p class="section-kicker">Interactive Preview</p>
-            <h2>Test the real themes before you deploy</h2>
-            <p class="section-sub">
-              Switch between all 5 official presets from <code class="mono">themes/</code>, toggle
-              light/dark on adaptive themes, expand any service row to inspect latency &amp; SSL
-              days remaining, or peek into the <code class="mono">/admin</code> workspace.
-            </p>
-          </div>
-        </div>
-
-        <div class="preview-controls">
-          <div id="preset-strip" class="preset-strip" role="group" aria-label="Theme presets"></div>
-
-          <div class="preview-right-controls">
-            <div class="seg-tabs" role="tablist" aria-label="Preview view">
-              <button
-                id="tab-status"
-                class="seg-tab active"
-                type="button"
-                role="tab"
-                aria-selected="true"
-                data-view="status"
-              >
-                Status Page (/)
-              </button>
-              <button
-                id="tab-admin"
-                class="seg-tab"
-                type="button"
-                role="tab"
-                aria-selected="false"
-                data-view="admin"
-              >
-                Admin UI (/admin)
-              </button>
-            </div>
-
-            <div class="seg-tabs" role="group" aria-label="Preview color mode">
-              <button id="mode-light" class="seg-tab active" type="button" data-mode="light">Light</button>
-              <button id="mode-dark" class="seg-tab" type="button" data-mode="dark">Dark</button>
-            </div>
-          </div>
-        </div>
-
         <div class="preview-window">
+          <div class="preview-toolbar">
+            <div id="preset-strip" class="preset-strip" role="group" aria-label="Theme presets"></div>
+
+            <div class="preview-right-controls">
+              <div class="seg-tabs" role="tablist" aria-label="Preview view">
+                <button
+                  id="tab-status"
+                  class="seg-tab active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  data-view="status"
+                >
+                  Status (/)
+                </button>
+                <button
+                  id="tab-admin"
+                  class="seg-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  data-view="admin"
+                >
+                  Admin (/admin)
+                </button>
+              </div>
+
+              <div class="seg-tabs" role="group" aria-label="Preview color mode">
+                <button id="mode-light" class="seg-tab active" type="button" data-mode="light">Light</button>
+                <button id="mode-dark" class="seg-tab" type="button" data-mode="dark">Dark</button>
+              </div>
+            </div>
+          </div>
+
           <div class="window-bar">
             <div class="window-dots" aria-hidden="true">
               <span></span><span></span><span></span>
@@ -188,80 +179,88 @@
         </div>
 
         <div class="preview-caption">
-          <span>Click any service row in the preview to inspect its latency sparkline and SSL expiry telemetry.</span>
+          <span>Live preview using the 5 official JSON presets from <code class="mono">themes/</code> — click any service row to inspect latency &amp; SSL telemetry.</span>
           <a
             class="text-link"
             href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/THEMING.md"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Custom JSON themes &amp; branding guide →
+            Custom JSON themes guide →
           </a>
         </div>
       </div>
     </section>
 
-    <!-- How It Works / Architecture -->
+    <!-- How It Works / Connected Architecture Pipeline -->
     <section class="section" id="architecture">
       <div class="container">
         <div class="section-head">
           <div>
             <p class="section-kicker">Architecture</p>
-            <h2>One codebase, three check modes, three runtimes</h2>
+            <h2>One codebase, three signal types, three runtimes</h2>
             <p class="section-sub">
-              Built to stay predictable under free-tier limits: bounded cron concurrency, 5-second
-              status micro-cache with single-flight coalescing, and covering SQLite/D1 indexes.
+              Engineered to stay predictable under free-tier limits: bounded cron concurrency,
+              5-second status micro-cache with single-flight coalescing, and covering SQLite/D1 indexes.
             </p>
           </div>
         </div>
 
-        <div class="arch-flow">
-          <article class="arch-card">
-            <span class="arch-step">01 · Monitor</span>
+        <div class="pipeline">
+          <article class="pipe-stage">
+            <span class="pipe-step">01 · Signals In</span>
             <h3>Active + Passive Checks</h3>
             <p>
-              Poll public endpoints on a schedule, wait for cron/backup heartbeats, and track HTTPS
+              Poll HTTP endpoints on a schedule, receive dead-man's switch pings, and track HTTPS
               certificate expiry without opening raw TLS sockets.
             </p>
-            <ul class="arch-list">
+            <ul class="pipe-list">
               <li><span>HTTP / HTTPS Polling</span><code>GET / HEAD</code></li>
               <li><span>Dead-Man's Switch</span><code>/api/ping/:token</code></li>
               <li><span>SSL Expiry (CT logs)</span><code>24h cache</code></li>
             </ul>
           </article>
 
-          <article class="arch-card">
-            <span class="arch-step">02 · Run Anywhere</span>
+          <div class="pipe-arrow" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+          </div>
+
+          <article class="pipe-stage pipe-stage-core">
+            <span class="pipe-step">02 · FlareWatch Engine</span>
             <h3>Portable Runtime</h3>
             <p>
-              Deploy to the Cloudflare edge for $0/month, or self-host on any Linux box with
+              Deploy to the Cloudflare edge for $0/month, or self-host on any Linux host with
               Node.js 22+ native SQLite or a hardened Docker container.
             </p>
-            <ul class="arch-list">
+            <ul class="pipe-list">
               <li><span>Cloudflare Workers</span><code>D1 + Cron</code></li>
               <li><span>Node.js 22+ (LTS)</span><code>node:sqlite</code></li>
               <li><span>Docker Compose</span><code>read_only rootfs</code></li>
             </ul>
           </article>
 
-          <article class="arch-card">
-            <span class="arch-step">03 · Notify &amp; Publish</span>
+          <div class="pipe-arrow" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+          </div>
+
+          <article class="pipe-stage">
+            <span class="pipe-step">03 · Outputs</span>
             <h3>Status Page + Alerts</h3>
             <p>
-              Serve a fast public status page with 90-day history bars and dispatch structured
+              Serve a fast public status page with 90-day history strips and dispatch structured
               incident &amp; recovery alerts across channels.
             </p>
-            <ul class="arch-list">
-              <li><span>Webhook Channels</span><code>Discord / Slack / JSON</code></li>
+            <ul class="pipe-list">
+              <li><span>Webhook Channels</span><code>Discord · Slack · HTTP</code></li>
               <li><span>Live Web Admin</span><code>/admin</code></li>
-              <li><span>Zero Trust Auth</span><code>HMAC / CF Access</code></li>
+              <li><span>Zero Trust Auth</span><code>HMAC · CF Access</code></li>
             </ul>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- Features -->
+    <!-- Features (Hairline Spec-Sheet Matrix) -->
     <section class="section" id="features">
       <div class="container">
         <div class="section-head">
@@ -271,67 +270,79 @@
           </div>
         </div>
 
-        <div class="feature-grid">
-          <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        <div class="feature-matrix">
+          <article class="feature-item">
+            <div class="feature-head">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+              </div>
+              <h3>Watch the Watcher</h3>
             </div>
-            <h3>Watch the Watcher</h3>
             <p>
               Host FlareWatch on Cloudflare Workers outside your VPS so you still get alerted when
               your entire server, firewall, or home lab goes dark.
             </p>
           </article>
 
-          <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
+          <article class="feature-item">
+            <div class="feature-head">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
+              </div>
+              <h3>Heartbeat Dead-Man's Switch</h3>
             </div>
-            <h3>Heartbeat Dead-Man's Switch</h3>
             <p>
               Have nightly backups, cron jobs, or batch workers ping <code class="mono">/api/ping/:token</code>.
               If a ping misses its grace window, FlareWatch fires an alert.
             </p>
           </article>
 
-          <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
+          <article class="feature-item">
+            <div class="feature-head">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
+              </div>
+              <h3>Hardened Admin Security</h3>
             </div>
-            <h3>Hardened Admin Security</h3>
             <p>
               HMAC-SHA256 signed session cookies, per-IP brute-force rate limiting, SSRF target
               guards, and optional Cloudflare Access RS256 JWT SSO.
             </p>
           </article>
 
-          <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+          <article class="feature-item">
+            <div class="feature-head">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+              </div>
+              <h3>Themes &amp; Custom Branding</h3>
             </div>
-            <h3>Themes &amp; Custom Branding</h3>
             <p>
               Upload a compressed WebP logo with dynamic favicon, toggle <code class="mono">/admin</code>
               link visibility, or import validated JSON themes directly in the UI.
             </p>
           </article>
 
-          <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <article class="feature-item">
+            <div class="feature-head">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              </div>
+              <h3>SSL Certificate Expiry</h3>
             </div>
-            <h3>SSL Certificate Expiry</h3>
             <p>
               Queries Certificate Transparency logs (CertSpotter primary with crt.sh fallback and
               retry backoff) to warn before HTTPS certificates expire.
             </p>
           </article>
 
-          <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          <article class="feature-item">
+            <div class="feature-head">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+              <h3>Verified Engineering Gates</h3>
             </div>
-            <h3>Verified Engineering Gates</h3>
             <p>
               Ships with unit tests, in-memory SQLite stress suites, autocannon HTTP load
               benchmarks, dependency-cruiser boundaries, and Playwright + axe audits.
@@ -395,40 +406,58 @@
       </div>
     </section>
 
-    <!-- Documentation Links -->
+    <!-- Documentation Index -->
     <section class="section" id="docs">
       <div class="container">
         <div class="section-head">
           <div>
             <p class="section-kicker">Documentation</p>
-            <h2>Dive deeper in the repository</h2>
+            <h2>Guides &amp; architecture notes in the repo</h2>
           </div>
         </div>
 
-        <div class="docs-grid">
-          <a class="doc-card" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/USE_CASES.md" target="_blank" rel="noopener noreferrer">
-            <span class="doc-title">Use Cases &amp; Recipes <span aria-hidden="true">↗</span></span>
-            <span class="doc-desc">Status pages, VPS "watch the watcher", cron heartbeats, and SSL alerts.</span>
+        <div class="docs-index">
+          <a class="doc-row" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/USE_CASES.md" target="_blank" rel="noopener noreferrer">
+            <div>
+              <span class="doc-title">Use Cases &amp; Recipes <span class="doc-path mono">docs/USE_CASES.md</span></span>
+              <span class="doc-desc">Status pages, VPS "watch the watcher", cron heartbeats, and SSL alerts.</span>
+            </div>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
           </a>
-          <a class="doc-card" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/DEPLOYMENT.md" target="_blank" rel="noopener noreferrer">
-            <span class="doc-title">Deployment Guide <span aria-hidden="true">↗</span></span>
-            <span class="doc-desc">Cloudflare Workers Free Tier, standalone Node.js 22+, and Docker Compose.</span>
+          <a class="doc-row" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/DEPLOYMENT.md" target="_blank" rel="noopener noreferrer">
+            <div>
+              <span class="doc-title">Deployment Guide <span class="doc-path mono">docs/DEPLOYMENT.md</span></span>
+              <span class="doc-desc">Cloudflare Workers Free Tier, standalone Node.js 22+, and Docker Compose.</span>
+            </div>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
           </a>
-          <a class="doc-card" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/SECURITY_AUTH.md" target="_blank" rel="noopener noreferrer">
-            <span class="doc-title">Admin Auth &amp; Security <span aria-hidden="true">↗</span></span>
-            <span class="doc-desc">Signed sessions, rate limiting, Cloudflare Access SSO, and proxy headers.</span>
+          <a class="doc-row" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/SECURITY_AUTH.md" target="_blank" rel="noopener noreferrer">
+            <div>
+              <span class="doc-title">Admin Auth &amp; Security <span class="doc-path mono">docs/SECURITY_AUTH.md</span></span>
+              <span class="doc-desc">Signed sessions, rate limiting, Cloudflare Access SSO, and proxy headers.</span>
+            </div>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
           </a>
-          <a class="doc-card" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/THEMING.md" target="_blank" rel="noopener noreferrer">
-            <span class="doc-title">Theming &amp; Branding <span aria-hidden="true">↗</span></span>
-            <span class="doc-desc">Built-in presets, validated JSON themes, WebP logo upload, and visibility.</span>
+          <a class="doc-row" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/docs/THEMING.md" target="_blank" rel="noopener noreferrer">
+            <div>
+              <span class="doc-title">Theming &amp; Branding <span class="doc-path mono">docs/THEMING.md</span></span>
+              <span class="doc-desc">Built-in presets, validated JSON themes, WebP logo upload, and visibility.</span>
+            </div>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
           </a>
-          <a class="doc-card" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer">
-            <span class="doc-title">Design System <span aria-hidden="true">↗</span></span>
-            <span class="doc-desc">Visual tokens, WCAG AA contrast rules, typography, motion, and accessibility.</span>
+          <a class="doc-row" href="https://github.com/laranjeirajulianoo/flarewatch/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer">
+            <div>
+              <span class="doc-title">Design System <span class="doc-path mono">DESIGN.md</span></span>
+              <span class="doc-desc">Visual tokens, WCAG AA contrast rules, typography, motion, and accessibility.</span>
+            </div>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
           </a>
-          <a class="doc-card" href="https://github.com/laranjeirajulianoo/flarewatch/tree/main/docs/adr" target="_blank" rel="noopener noreferrer">
-            <span class="doc-title">Architecture Decisions <span aria-hidden="true">↗</span></span>
-            <span class="doc-desc">ADRs documenting runtime, authentication, and theme engine trade-offs.</span>
+          <a class="doc-row" href="https://github.com/laranjeirajulianoo/flarewatch/tree/main/docs/adr" target="_blank" rel="noopener noreferrer">
+            <div>
+              <span class="doc-title">Architecture Decisions <span class="doc-path mono">docs/adr/</span></span>
+              <span class="doc-desc">ADRs documenting runtime, authentication, and theme engine trade-offs.</span>
+            </div>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
           </a>
         </div>
       </div>

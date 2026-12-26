@@ -243,11 +243,13 @@ pnpm run dev`,
   const copyDeployBtn = document.getElementById("copy-deploy-btn");
   const pageThemeToggle = document.getElementById("page-theme-toggle");
 
-  // Page light/dark toggle
+  // Page light/dark toggle (also syncs adaptive preview mode)
   pageThemeToggle.addEventListener("click", () => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     localStorage.setItem("fw_site_theme", next);
+    activeMode = next;
+    applyPreviewTokens();
   });
 
   function buildSparkline(points) {
@@ -298,14 +300,22 @@ pnpm run dev`,
   }
 
   function renderPresetButtons() {
+    const shortNames = {
+      instrument: "Instrument",
+      corporate: "Corporate",
+      catppuccin: "Catppuccin",
+      dracula: "Dracula",
+      "tokyo-night": "Tokyo Night",
+    };
+
     presetStrip.innerHTML = THEMES.map((theme) => {
       const swatches = theme.swatches
         .map((hex) => `<span class="swatch" style="background:${hex}"></span>`)
         .join("");
       const active = theme.id === activeThemeId ? " active" : "";
-      return `<button class="preset-btn${active}" type="button" data-preset="${theme.id}" aria-pressed="${theme.id === activeThemeId}">
+      return `<button class="preset-btn${active}" type="button" data-preset="${theme.id}" aria-pressed="${theme.id === activeThemeId}" title="${theme.name}">
         <span class="swatches" aria-hidden="true">${swatches}</span>
-        <span>${theme.name}</span>
+        <span>${shortNames[theme.id] || theme.name}</span>
       </button>`;
     }).join("");
 
