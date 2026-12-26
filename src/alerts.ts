@@ -24,7 +24,7 @@ function buildDiscordPayload(evt: AlertEvent): Record<string, unknown> {
     down: `[DOWN] ${evt.monitorName}`,
     recovered: `[RECOVERED] ${evt.monitorName}`,
     ssl_expiring: `[SSL EXPIRING] ${evt.monitorName}`,
-    test: `[TEST] FlareWatch Alert`,
+    test: `[TEST] Toudai Alert`,
   };
   const fields = [
     { name: "Type", value: evt.monitorType.toUpperCase(), inline: true },
@@ -35,14 +35,14 @@ function buildDiscordPayload(evt: AlertEvent): Record<string, unknown> {
     fields.splice(2, 0, { name: "Latency", value: `${evt.latencyMs} ms`, inline: true });
   }
   return {
-    username: "FlareWatch",
+    username: "Toudai",
     embeds: [
       {
         title: titleMap[evt.event],
         color: colorMap[evt.event],
         fields,
         timestamp: new Date(evt.timestampMs).toISOString(),
-        footer: { text: "FlareWatch • Cloudflare Workers" },
+        footer: { text: "Toudai • Cloudflare Workers" },
       },
     ],
   };
@@ -72,7 +72,7 @@ function buildSlackPayload(evt: AlertEvent): Record<string, unknown> {
           ...(evt.latencyMs != null ? [{ title: "Latency", value: `${evt.latencyMs} ms`, short: true }] : []),
           { title: "Details", value: evt.reason.slice(0, 500), short: false },
         ],
-        footer: "FlareWatch",
+        footer: "Toudai",
         ts: Math.floor(evt.timestampMs / 1000),
       },
     ],
@@ -109,7 +109,7 @@ export function buildChannelPayload(type: AlertChannelType, evt: AlertEvent): Re
     };
   }
   return {
-    source: "flarewatch",
+    source: "toudai",
     ...evt,
     timestamp: new Date(evt.timestampMs).toISOString(),
   };
@@ -123,7 +123,7 @@ async function postJson(url: string, body: Record<string, unknown>, fetchImpl: t
   try {
     const res = await fetchImpl(check.url.toString(), {
       method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": "FlareWatch/0.2" },
+      headers: { "Content-Type": "application/json", "User-Agent": "Toudai/0.2" },
       body: JSON.stringify(body),
       signal: controller.signal,
     });
@@ -181,7 +181,7 @@ async function postNtfy(url: string, evt: AlertEvent, fetchImpl: typeof fetch = 
         Title: `[${tag}] ${evt.monitorName}`.slice(0, 120),
         Priority: priority,
         Tags: ntfyTags,
-        "User-Agent": "FlareWatch/0.2",
+        "User-Agent": "Toudai/0.2",
       },
       body: lines.join("\n"),
       signal: controller.signal,

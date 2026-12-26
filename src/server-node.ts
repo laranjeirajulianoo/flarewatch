@@ -7,7 +7,7 @@ import type { Env } from "./types.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
-const DB_PATH = process.env.DB_PATH || resolve(process.cwd(), "data", "flarewatch.sqlite");
+const DB_PATH = process.env.DB_PATH || resolve(process.cwd(), "data", "toudai.sqlite");
 const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR || resolve(process.cwd(), "migrations");
 const CRON_INTERVAL_MS = Math.max(10_000, Number(process.env.CRON_INTERVAL_MS || 60_000));
 const ENABLE_CRON = process.env.DISABLE_CRON !== "1";
@@ -22,13 +22,13 @@ const env: Env = {
   HIDE_ADMIN_LINK: process.env.HIDE_ADMIN_LINK,
   BRAND_LOGO_URL: process.env.BRAND_LOGO_URL,
   MAX_LOGO_KB: process.env.MAX_LOGO_KB,
-  SITE_TITLE: process.env.SITE_TITLE || "FlareWatch",
+  SITE_TITLE: process.env.SITE_TITLE || "Toudai",
   DISCORD_WEBHOOK_URL: process.env.DISCORD_WEBHOOK_URL,
   GENERIC_WEBHOOK_URL: process.env.GENERIC_WEBHOOK_URL,
 };
 
 if (!env.ADMIN_TOKEN) {
-  console.warn("[flarewatch] WARNING: ADMIN_TOKEN is not set. /admin will refuse logins until configured.");
+  console.warn("[toudai] WARNING: ADMIN_TOKEN is not set. /admin will refuse logins until configured.");
 }
 
 async function toWebRequest(req: IncomingMessage): Promise<Request> {
@@ -90,7 +90,7 @@ const server = createServer(async (req, res) => {
     const webRes = await app.fetch(webReq, env);
     await sendWebResponse(webRes, res);
   } catch (err) {
-    console.error("[flarewatch] Unhandled request error:", err);
+    console.error("[toudai] Unhandled request error:", err);
     res.statusCode = 500;
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ error: "Internal server error" }));
@@ -101,17 +101,17 @@ let cronTimer: ReturnType<typeof setInterval> | null = null;
 let cronRunning = false;
 
 server.listen(PORT, HOST, () => {
-  console.log(`[flarewatch] Standalone Node server listening on http://${HOST}:${PORT}`);
-  console.log(`[flarewatch] SQLite database: ${DB_PATH}`);
+  console.log(`[toudai] Standalone Node server listening on http://${HOST}:${PORT}`);
+  console.log(`[toudai] SQLite database: ${DB_PATH}`);
   if (ENABLE_CRON) {
-    console.log(`[flarewatch] Cron scheduler enabled (every ${CRON_INTERVAL_MS / 1000}s)`);
+    console.log(`[toudai] Cron scheduler enabled (every ${CRON_INTERVAL_MS / 1000}s)`);
     cronTimer = setInterval(async () => {
       if (cronRunning) return;
       cronRunning = true;
       try {
         await runCronCycle(env);
       } catch (err) {
-        console.error("[flarewatch] Cron cycle error:", err);
+        console.error("[toudai] Cron cycle error:", err);
       } finally {
         cronRunning = false;
       }

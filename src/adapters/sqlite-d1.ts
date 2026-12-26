@@ -10,7 +10,7 @@ export interface SqliteD1Handle {
 
 /**
  * Wraps Node.js 22+ built-in `node:sqlite` (`DatabaseSync`) behind Cloudflare's
- * `D1Database` interface so FlareWatch can run identically outside Cloudflare
+ * `D1Database` interface so Toudai can run identically outside Cloudflare
  * (local dev, VPS, Docker, or isolated in-memory stress-test databases).
  */
 export function createSqliteD1(dbPath = ":memory:", migrationsDir?: string): SqliteD1Handle {
@@ -161,7 +161,7 @@ export function createSqliteD1(dbPath = ":memory:", migrationsDir?: string): Sql
 
 function applyMigrations(raw: DatabaseSync, migrationsDir: string): string[] {
   raw.exec(`
-    CREATE TABLE IF NOT EXISTS _flarewatch_migrations (
+    CREATE TABLE IF NOT EXISTS _toudai_migrations (
       name TEXT PRIMARY KEY,
       applied_at INTEGER NOT NULL
     );
@@ -169,7 +169,7 @@ function applyMigrations(raw: DatabaseSync, migrationsDir: string): string[] {
 
   const applied = new Set(
     raw
-      .prepare("SELECT name FROM _flarewatch_migrations")
+      .prepare("SELECT name FROM _toudai_migrations")
       .all()
       .map((r) => String(r.name)),
   );
@@ -186,7 +186,7 @@ function applyMigrations(raw: DatabaseSync, migrationsDir: string): string[] {
     try {
       raw.exec(sql);
       raw
-        .prepare("INSERT INTO _flarewatch_migrations (name, applied_at) VALUES (?, ?)")
+        .prepare("INSERT INTO _toudai_migrations (name, applied_at) VALUES (?, ?)")
         .run(file, Date.now());
       raw.exec("COMMIT;");
       newlyApplied.push(file);

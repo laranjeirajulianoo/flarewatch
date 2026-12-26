@@ -1,5 +1,5 @@
 /**
- * FlareWatch Theme Engine (Fail-Safe)
+ * Toudai Theme Engine (Fail-Safe)
  * - Loads bundled themes from themes/*.json via src/generated-themes.ts
  * - Supports multiple imported D1 custom themes (custom_themes table)
  * - Strictly validates every color token (#RGB/#RRGGBB) & radius (0-20px)

@@ -69,7 +69,7 @@ export async function performHttpCheck(
       method: monitor.method || "GET",
       redirect: "follow",
       headers: {
-        "User-Agent": "FlareWatch/0.1 (+https://github.com/flarewatch)",
+        "User-Agent": "Toudai/0.1 (+https://github.com/laranjeirajulianoo/toudai)",
         ...customHeaders,
       },
       signal: controller.signal,
@@ -125,7 +125,7 @@ async function fetchCtExpiryMs(url: string, timeoutMs: number, fetchImpl: typeof
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetchImpl(url, {
-      headers: { Accept: "application/json", "User-Agent": "FlareWatch/0.1" },
+      headers: { Accept: "application/json", "User-Agent": "Toudai/0.1" },
       signal: controller.signal,
     });
     if (!res.ok) return null;

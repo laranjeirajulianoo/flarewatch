@@ -6,8 +6,8 @@
 import type { Env } from "./types.js";
 
 const ENC_PREFIX = "enc:v1:";
-const HKDF_SALT = new TextEncoder().encode("flarewatch:hkdf:salt:v1");
-const HKDF_INFO = new TextEncoder().encode("flarewatch:request-headers:aes256gcm:v1");
+const HKDF_SALT = new TextEncoder().encode("toudai:hkdf:salt:v1");
+const HKDF_INFO = new TextEncoder().encode("toudai:request-headers:aes256gcm:v1");
 
 function toBase64Url(bytes: Uint8Array): string {
   let bin = "";
@@ -39,7 +39,7 @@ async function deriveAesKey(secret: string, usages: ("encrypt" | "decrypt")[]): 
 }
 
 function buildAad(monitorId: string): Uint8Array {
-  return new TextEncoder().encode(`flarewatch:monitor:${monitorId}:headers:v1`);
+  return new TextEncoder().encode(`toudai:monitor:${monitorId}:headers:v1`);
 }
 
 function getPrimarySecret(env: Pick<Env, "ENCRYPTION_KEY" | "ADMIN_TOKEN">): string | null {

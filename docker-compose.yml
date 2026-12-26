@@ -1,17 +1,17 @@
 services:
-  flarewatch:
+  toudai:
     build: .
-    container_name: flarewatch
+    container_name: toudai
     restart: unless-stopped
     ports:
       - "8787:8787"
     environment:
       PORT: "8787"
-      DB_PATH: "/data/flarewatch.sqlite"
+      DB_PATH: "/data/toudai.sqlite"
       ADMIN_TOKEN: "${ADMIN_TOKEN:?Set ADMIN_TOKEN in your .env file}"
-      SITE_TITLE: "${SITE_TITLE:-FlareWatch}"
+      SITE_TITLE: "${SITE_TITLE:-Toudai}"
     volumes:
-      - flarewatch_data:/data
+      - toudai_data:/data
     read_only: true
     tmpfs:
       - /tmp
@@ -19,4 +19,4 @@ services:
       - no-new-privileges:true
 
 volumes:
-  flarewatch_data:
+  toudai_data:

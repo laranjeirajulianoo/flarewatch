@@ -196,7 +196,7 @@ describe("alerts & pagination", () => {
     expect(slack.attachments[0].color).toBe("#c82829");
 
     const generic = buildChannelPayload("generic", payload) as { source: string; event: string };
-    expect(generic.source).toBe("flarewatch");
+    expect(generic.source).toBe("toudai");
     expect(generic.event).toBe("down");
   });
 
@@ -691,7 +691,7 @@ describe("monitor edit, anti-flapping threshold, Telegram/ntfy alerts & SVG badg
     let ntfyTitle = "";
     let ntfyPriority = "";
     const ntfySent = await sendToChannel(
-      { type: "ntfy", url: "https://ntfy.sh/flarewatch-test" },
+      { type: "ntfy", url: "https://ntfy.sh/toudai-test" },
       { monitorName: "MC", monitorType: "http", target: "https://mc.example.com", event: "down", reason: "Offline", timestampMs: Date.now() },
       async (_url, init) => {
         const h = new Headers(init?.headers);

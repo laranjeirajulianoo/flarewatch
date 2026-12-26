@@ -1,13 +1,13 @@
 # Deployment Guide
 
-FlareWatch runs from a single codebase on **Cloudflare Workers Free Tier**, **standalone Node.js (22+)**, or **Docker**.
+Toudai runs from a single codebase on **Cloudflare Workers Free Tier**, **standalone Node.js (22+)**, or **Docker**.
 
 ## Option A: Cloudflare Workers Free Tier (Recommended, $0/month)
 
 1. Install dependencies and create your D1 database:
    ```bash
    pnpm install
-   npx wrangler d1 create flarewatch-db
+   npx wrangler d1 create toudai-db
    ```
 2. Paste the returned `database_id` into `wrangler.toml` (keep `binding = "DB"`).
 3. Apply migrations remotely:
@@ -20,7 +20,7 @@ FlareWatch runs from a single codebase on **Cloudflare Workers Free Tier**, **st
    openssl rand -base64 36   # copy the generated token
    npx wrangler secret put ADMIN_TOKEN
    ```
-5. *(Optional)* Attach a custom domain (e.g. `status.yourdomain.com`) in **Workers & Pages → flarewatch → Settings → Domains & Routes**, and set `workers_dev = false` in `wrangler.toml` to disable the default `*.workers.dev` URL.
+5. *(Optional)* Attach a custom domain (e.g. `status.yourdomain.com`) in **Workers & Pages → toudai → Settings → Domains & Routes**, and set `workers_dev = false` in `wrangler.toml` to disable the default `*.workers.dev` URL.
 
 ## Option B: Standalone Node.js (No External Database)
 
@@ -32,7 +32,7 @@ pnpm run build:node
 ADMIN_TOKEN="$(openssl rand -base64 36)" pnpm run start:node
 ```
 
-Environment variables (see `.env.example`): `PORT` (default `8787`), `HOST` (`0.0.0.0`), `DB_PATH` (`./data/flarewatch.sqlite`), `CRON_INTERVAL_MS` (`60000`).
+Environment variables (see `.env.example`): `PORT` (default `8787`), `HOST` (`0.0.0.0`), `DB_PATH` (`./data/toudai.sqlite`), `CRON_INTERVAL_MS` (`60000`).
 
 ## Option C: Docker Compose (Self-Hosted)
 

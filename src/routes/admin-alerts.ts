@@ -78,7 +78,7 @@ adminAlertRoutes.post("/api/admin/alerts/:id/test", async (c) => {
     monitorType: "http",
     target: c.req.url,
     event: "test",
-    reason: "Test alert triggered from FlareWatch Admin.",
+    reason: "Test alert triggered from Toudai Admin.",
     timestampMs: Date.now(),
   });
   return c.json({ ok: sent, sent });
@@ -86,11 +86,11 @@ adminAlertRoutes.post("/api/admin/alerts/:id/test", async (c) => {
 
 adminAlertRoutes.post("/api/admin/test-alert", async (c) => {
   const res = await dispatchAlert(c.env, {
-    monitorName: "FlareWatch Test",
+    monitorName: "Toudai Test",
     monitorType: "http",
     target: c.req.url,
     event: "test",
-    reason: "Webhook test triggered from FlareWatch Admin.",
+    reason: "Webhook test triggered from Toudai Admin.",
     timestampMs: Date.now(),
   });
   return c.json({ ok: true, ...res });

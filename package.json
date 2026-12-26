@@ -1,5 +1,5 @@
 {
-  "name": "flarewatch",
+  "name": "toudai",
   "version": "0.1.0",
   "private": true,
   "description": "Zero-VPS Cloudflare Free-Tier Uptime, Heartbeat (Dead-Man's Switch) & SSL Monitor with Web Admin UI",
@@ -11,12 +11,13 @@
   "scripts": {
     "build:themes": "node scripts/build-themes.mjs",
     "build:site": "node scripts/build-site.mjs",
+    "logo:sync": "node scripts/sync-logo.mjs",
     "build:node": "pnpm run build:themes && esbuild src/server-node.ts --bundle --minify --target=node22 --platform=node --format=esm --external:node:sqlite --outfile=dist/server-node.mjs",
     "start:node": "pnpm run build:node && node dist/server-node.mjs",
     "dev": "pnpm run build:themes && wrangler dev --local --port 8787",
     "deploy": "pnpm run build:themes && wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply flarewatch-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply flarewatch-db --remote",
+    "db:migrate:local": "wrangler d1 migrations apply toudai-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply toudai-db --remote",
     "typecheck": "pnpm run build:themes && tsc --noEmit",
     "lint": "biome check src tests scripts",
     "arch:check": "depcruise src --config .dependency-cruiser.cjs",

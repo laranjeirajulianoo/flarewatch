@@ -1,7 +1,7 @@
 (() => {
   // Loaded from site-data.js (auto-generated from themes/*.json by scripts/build-site.mjs)
-  const THEMES = Array.isArray(window.__FLAREWATCH_THEMES__) && window.__FLAREWATCH_THEMES__.length > 0
-    ? window.__FLAREWATCH_THEMES__
+  const THEMES = Array.isArray(window.__TOUDAI_THEMES__) && window.__TOUDAI_THEMES__.length > 0
+    ? window.__TOUDAI_THEMES__
     : [];
 
   const SERVICES = [
@@ -55,10 +55,10 @@
   const DEPLOY_SNIPPETS = {
     cloudflare: {
       note: "Recommended ($0/month). Runs at the Cloudflare edge with D1 SQLite and built-in Cron Triggers.",
-      code: `git clone https://github.com/laranjeirajulianoo/flarewatch.git
-cd flarewatch
+      code: `git clone https://github.com/laranjeirajulianoo/toudai.git
+cd toudai
 pnpm install
-npx wrangler d1 create flarewatch-db
+npx wrangler d1 create toudai-db
 # Paste the returned database_id into wrangler.toml
 pnpm run db:migrate:remote
 pnpm run deploy
@@ -66,23 +66,23 @@ openssl rand -base64 36 | npx wrangler secret put ADMIN_TOKEN`,
     },
     docker: {
       note: "Runs on Node.js Alpine LTS as non-root USER node with read_only rootfs and a built-in HEALTHCHECK.",
-      code: `git clone https://github.com/laranjeirajulianoo/flarewatch.git
-cd flarewatch
+      code: `git clone https://github.com/laranjeirajulianoo/toudai.git
+cd toudai
 ADMIN_TOKEN="$(openssl rand -base64 36)" docker compose up -d --build
 # Open http://localhost:8787/ and http://localhost:8787/admin`,
     },
     node: {
       note: "Zero external database required. Uses Node.js 22.13+ built-in node:sqlite and a ~128 KB bundle.",
-      code: `git clone https://github.com/laranjeirajulianoo/flarewatch.git
-cd flarewatch
+      code: `git clone https://github.com/laranjeirajulianoo/toudai.git
+cd toudai
 pnpm install
 pnpm run build:node
 ADMIN_TOKEN="$(openssl rand -base64 36)" pnpm run start:node`,
     },
     local: {
       note: "Local Cloudflare Workers + D1 simulator with hot reload via Wrangler.",
-      code: `git clone https://github.com/laranjeirajulianoo/flarewatch.git
-cd flarewatch
+      code: `git clone https://github.com/laranjeirajulianoo/toudai.git
+cd toudai
 pnpm install
 cp .env.example .dev.vars
 pnpm run db:migrate:local
@@ -113,7 +113,7 @@ pnpm run dev`,
   pageThemeToggle.addEventListener("click", () => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
-    localStorage.setItem("fw_site_theme", next);
+    localStorage.setItem("toudai_site_theme", next);
     activeMode = next;
     applyPreviewTokens();
   });

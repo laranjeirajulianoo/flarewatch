@@ -1,4 +1,4 @@
--- FlareWatch D1 Schema (v1)
+-- Toudai D1 Schema (v1)
 
 CREATE TABLE IF NOT EXISTS monitors (
   id TEXT PRIMARY KEY,

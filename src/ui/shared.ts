@@ -1,15 +1,15 @@
 import { escapeHtml } from "../security.js";
 
 const LOGO_SVG = `<svg class="brand-logo" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-  <rect x="2" y="2" width="20" height="20" rx="5" fill="var(--brand-bg)" stroke="var(--brand-ring)" stroke-width="1.2"/>
-  <path d="M5.5 13h3.2l2-5 2.6 8 2-4.2 1.2 1.2h2" stroke="var(--accent)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="18.2" cy="6.2" r="1.6" fill="var(--teal)"/>
+  <rect x="2" y="2" width="20" height="20" rx="5" fill="#171A18" stroke="#2D3330" stroke-width="1.2"/>
+  <path d="M5.5 13h3.2l2-5 2.6 8 2-4.2 1.2 1.2h2" stroke="#F26430" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="18.2" cy="6.2" r="1.6" fill="#2A8C7E"/>
 </svg>`;
 
 export const LOGO_SVG_SM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-  <rect x="2" y="2" width="20" height="20" rx="5" fill="var(--brand-bg)" stroke="var(--brand-ring)" stroke-width="1.2"/>
-  <path d="M5.5 13h3.2l2-5 2.6 8 2-4.2 1.2 1.2h2" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="18.2" cy="6.2" r="1.8" fill="var(--teal)"/>
+  <rect x="2" y="2" width="20" height="20" rx="5" fill="#171A18" stroke="#2D3330" stroke-width="1.2"/>
+  <path d="M5.5 13h3.2l2-5 2.6 8 2-4.2 1.2 1.2h2" stroke="#F26430" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="18.2" cy="6.2" r="1.6" fill="#2A8C7E"/>
 </svg>`;
 
 export function renderBrandMark(logoUrl: string | null | undefined, alt: string): string {
@@ -20,7 +20,7 @@ export function renderBrandMark(logoUrl: string | null | undefined, alt: string)
 const FAVICON_DATA =
   "data:image/svg+xml," +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="5" fill="#171A18"/><path d="M5.5 13h3.2l2-5 2.6 8 2-4.2 1.2 1.2h2" stroke="#F26430" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18.2" cy="6.2" r="1.8" fill="#2A8C7E"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="5" fill="#171A18" stroke="#2D3330" stroke-width="1.2"/><path d="M5.5 13h3.2l2-5 2.6 8 2-4.2 1.2 1.2h2" stroke="#F26430" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18.2" cy="6.2" r="1.6" fill="#2A8C7E"/></svg>',
   );
 
 export function renderFaviconLink(logoUrl?: string | null): string {
@@ -49,14 +49,14 @@ export const ICONS = {
 
 export const THEME_SCRIPT = `
 (function(){
-  const saved = localStorage.getItem('fw_theme');
+  const saved = localStorage.getItem('toudai_theme');
   const dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 })();
 function toggleTheme() {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
-  localStorage.setItem('fw_theme', next);
+  localStorage.setItem('toudai_theme', next);
 }
 `;
 

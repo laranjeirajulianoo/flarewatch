@@ -1,4 +1,4 @@
-# Hardened multi-stage standalone image for running FlareWatch outside Cloudflare
+# Hardened multi-stage standalone image for running Toudai outside Cloudflare
 # Zero runtime node_modules (~128 KB minified bundle + Node.js LTS built-in SQLite).
 FROM node:26-alpine AS builder
 WORKDIR /app
@@ -12,7 +12,7 @@ FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=8787
-ENV DB_PATH=/data/flarewatch.sqlite
+ENV DB_PATH=/data/toudai.sqlite
 
 RUN mkdir -p /data && chown -R node:node /data /app
 COPY --from=builder --chown=node:node /app/dist/server-node.mjs ./dist/server-node.mjs

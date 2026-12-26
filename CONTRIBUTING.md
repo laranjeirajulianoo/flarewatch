@@ -1,6 +1,6 @@
-# Contributing to FlareWatch
+# Contributing to Toudai
 
-Thanks for your interest in contributing! FlareWatch is designed to stay small, portable (Cloudflare Workers + Node.js/Docker), and backed by deterministic quality gates.
+Thanks for your interest in contributing! Toudai is designed to stay small, portable (Cloudflare Workers + Node.js/Docker), and backed by deterministic quality gates.
 
 ## Local Setup
 

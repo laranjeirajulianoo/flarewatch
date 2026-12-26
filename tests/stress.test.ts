@@ -65,7 +65,7 @@ async function runConcurrentLoad(
   };
 }
 
-describe("FlareWatch stress test (isolated SQLite DB)", () => {
+describe("Toudai stress test (isolated SQLite DB)", () => {
   let handle: SqliteD1Handle;
   let env: Env;
   const heartbeatTokens: string[] = [];
@@ -77,7 +77,7 @@ describe("FlareWatch stress test (isolated SQLite DB)", () => {
     env = {
       DB: handle.db,
       ADMIN_TOKEN,
-      SITE_TITLE: "FlareWatch Stress Test",
+      SITE_TITLE: "Toudai Stress Test",
     };
 
     const raw = handle.raw;
@@ -176,7 +176,7 @@ describe("FlareWatch stress test (isolated SQLite DB)", () => {
 
   afterAll(() => {
     if (results.length) {
-      console.log("\n=== FlareWatch Stress Test Summary (100 monitors · 10,000 logs · 200 incidents) ===");
+      console.log("\n=== Toudai Stress Test Summary (100 monitors · 10,000 logs · 200 incidents) ===");
       console.table(
         results.map((r) => ({
           Scenario: r.name,

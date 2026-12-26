@@ -1,6 +1,6 @@
-# FlareWatch Theming Guide
+# Toudai Theming Guide
 
-FlareWatch ships with **5 built-in themes** and a **safe JSON custom theme engine** designed for solo developers and companies that want a branded status page without touching CSS or redeploying.
+Toudai ships with **5 built-in themes** and a **safe JSON custom theme engine** designed for solo developers and companies that want a branded status page without touching CSS or redeploying.
 
 ---
 
@@ -20,7 +20,7 @@ Select any preset in **Admin → Settings → Appearance** (stored in Cloudflare
 
 ## 2. Creating a Custom Brand Theme (Companies & White-Label)
 
-For security, FlareWatch **never executes arbitrary raw CSS**. Instead, custom themes use a strictly validated JSON token file (max 8 KB, strict `#RRGGBB` hex colors, `radius` between `0px` and `20px`).
+For security, Toudai **never executes arbitrary raw CSS**. Instead, custom themes use a strictly validated JSON token file (max 8 KB, strict `#RRGGBB` hex colors, `radius` between `0px` and `20px`).
 
 Start by copying [`templates/custom-theme.template.json`](../templates/custom-theme.template.json):
 
@@ -97,4 +97,4 @@ Start by copying [`templates/custom-theme.template.json`](../templates/custom-th
 1. Open **`/admin` → Settings → Appearance**.
 2. Click **`+ Import .json`** (upload a `.json` file) or **Paste JSON** → **Save to theme library**.
 3. The server strictly validates every hex token (`#RGB` / `#RRGGBB`) and `radius` (`0px–20px`) before saving to D1 (`custom_themes`).
-4. Click your imported theme card and hit **Apply selected theme**. If a stored theme is ever deleted or corrupted, FlareWatch automatically falls back to `Instrument` without crashing.
+4. Click your imported theme card and hit **Apply selected theme**. If a stored theme is ever deleted or corrupted, Toudai automatically falls back to `Instrument` without crashing.

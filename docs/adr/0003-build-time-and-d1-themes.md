@@ -4,7 +4,7 @@
 - **Date:** 2026-12-25
 
 ## Context
-Cloudflare Workers has no runtime filesystem access, yet FlareWatch needs curated built-in themes (`themes/*.json`), runtime theme imports via the Admin UI, and a way to keep private/local themes out of the public repository.
+Cloudflare Workers has no runtime filesystem access, yet Toudai needs curated built-in themes (`themes/*.json`), runtime theme imports via the Admin UI, and a way to keep private/local themes out of the public repository.
 
 ## Decision
 - Compile `themes/*.json` at build time into gitignored `src/generated-themes.ts` via `scripts/build-themes.mjs`.

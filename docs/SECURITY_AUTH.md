@@ -19,7 +19,7 @@ All admin authorization flows through a single gateway (`src/middleware/auth.ts`
    npx wrangler secret put CF_ACCESS_TEAM_DOMAIN   # e.g. yourteam.cloudflareaccess.com
    npx wrangler secret put CF_ACCESS_AUD           # Application Audience Tag from Access
    ```
-   FlareWatch cryptographically verifies the `Cf-Access-Jwt-Assertion` RS256 JWT against your team's JWKS via WebCrypto.
+   Toudai cryptographically verifies the `Cf-Access-Jwt-Assertion` RS256 JWT against your team's JWKS via WebCrypto.
 
 ## 3. Hiding the `/admin` Icon on the Public Page
 Toggle **"Hide `/admin` icon on the public status page"** in **Admin → Appearance**, or set `HIDE_ADMIN_LINK=1`. The `/admin` route remains accessible directly by URL.

@@ -1,4 +1,4 @@
-name = "flarewatch"
+name = "toudai"
 main = "src/index.ts"
 compatibility_date = "2025-04-01"
 
@@ -7,12 +7,12 @@ crons = ["* * * * *"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "flarewatch-db"
+database_name = "toudai-db"
 database_id = "local-dev-placeholder"
 migrations_dir = "migrations"
 
 [vars]
-SITE_TITLE = "FlareWatch Status"
+SITE_TITLE = "Toudai Status"
 MAX_CHECKS_PER_CRON = "25"
 SSL_WARN_DAYS = "14"
 HISTORY_RETENTION_DAYS = "30"

@@ -221,7 +221,7 @@ export function renderAdminPage(
 
         <div class="settings-card" style="margin-bottom:18px;max-width:640px">
           <h2>Brand & Logo</h2>
-          <p>Customize the status page name and company logo. Leave logo URL blank to use the default FlareWatch mark. A discreet <em>Powered by FlareWatch</em> credit remains in the footer.</p>
+          <p>Customize the status page name and company logo. Leave logo URL blank to use the default Toudai mark. A discreet <em>Powered by Toudai</em> credit remains in the footer.</p>
           <form id="brandForm">
             <div class="field">
               <label for="siteTitleInput">Status Page Name</label>

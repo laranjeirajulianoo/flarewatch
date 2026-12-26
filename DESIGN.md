@@ -1,4 +1,4 @@
-# Visual Identity & Design System: FlareWatch
+# Visual Identity & Design System: Toudai
 
 ## Visual Thesis
 - **Archetype:** High-Density Devtool with a Warm Minimal canvas (status page as an instrument panel).

@@ -43,7 +43,7 @@ async function loadBranding(env: Env): Promise<{
   hideAdminLink: boolean;
   theme: { css: string; forcedMode: "light" | "dark" | null };
 }> {
-  const defaultTitle = env.SITE_TITLE || "FlareWatch";
+  const defaultTitle = env.SITE_TITLE || "Toudai";
   const envHide = env.HIDE_ADMIN_LINK === "1" || env.HIDE_ADMIN_LINK?.toLowerCase() === "true";
   const envLogo = resolveEnvLogoUrl(env);
   try {

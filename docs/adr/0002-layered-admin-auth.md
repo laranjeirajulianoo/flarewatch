@@ -4,7 +4,7 @@
 - **Date:** 2026-12-25
 
 ## Context
-FlareWatch exposes a public status page (`/`, `/api/status`), public heartbeat ingestion (`/api/ping/:token`), and a protected Admin UI (`/admin`, `/api/admin/*`). Users deploy FlareWatch both on Cloudflare (often with Zero Trust) and standalone in Docker/VPS environments without Cloudflare.
+Toudai exposes a public status page (`/`, `/api/status`), public heartbeat ingestion (`/api/ping/:token`), and a protected Admin UI (`/admin`, `/api/admin/*`). Users deploy Toudai both on Cloudflare (often with Zero Trust) and standalone in Docker/VPS environments without Cloudflare.
 
 ## Decision
 Centralize authorization in a single gateway (`src/middleware/auth.ts` -> `isAdminAuthorized`) supporting three pluggable layers without external dependencies:

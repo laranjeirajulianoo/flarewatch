@@ -20,18 +20,18 @@ import autocannon from "autocannon";
 const PORT = 18787;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const ADMIN_TOKEN = "bench-admin-token-9876543210";
-const DB_PATH = join(tmpdir(), `flarewatch-bench-${Date.now()}.sqlite`);
+const DB_PATH = join(tmpdir(), `toudai-bench-${Date.now()}.sqlite`);
 const MIGRATIONS_DIR = resolve(process.cwd(), "migrations");
 
 function seedIsolatedDatabase() {
   const db = new DatabaseSync(DB_PATH);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-  db.exec("CREATE TABLE IF NOT EXISTS _flarewatch_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);");
+  db.exec("CREATE TABLE IF NOT EXISTS _toudai_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);");
 
   const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort();
   for (const file of files) {
     db.exec(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
-    db.prepare("INSERT INTO _flarewatch_migrations (name, applied_at) VALUES (?, ?)").run(file, Date.now());
+    db.prepare("INSERT INTO _toudai_migrations (name, applied_at) VALUES (?, ?)").run(file, Date.now());
   }
 
   const now = Date.now();

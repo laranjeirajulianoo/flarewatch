@@ -47,14 +47,14 @@ async function getAdminCookie() {
   });
   if (!r.ok) throw new Error(`login failed: ${r.status}`);
   const setCookie = r.headers.get("set-cookie") || "";
-  const match = setCookie.match(/fw_admin=([^;]+)/);
-  if (!match) throw new Error("missing fw_admin cookie");
+  const match = setCookie.match(/toudai_admin=([^;]+)/);
+  if (!match) throw new Error("missing toudai_admin cookie");
   return match[1];
 }
 
 async function audit(browser, label, path, cookieVal, vp) {
   const ctx = await browser.newContext({ viewport: vp });
-  if (cookieVal) await ctx.addCookies([{ name: "fw_admin", value: cookieVal, url: BASE }]);
+  if (cookieVal) await ctx.addCookies([{ name: "toudai_admin", value: cookieVal, url: BASE }]);
   const page = await ctx.newPage();
   const errors = [];
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

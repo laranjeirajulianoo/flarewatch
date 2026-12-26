@@ -5,7 +5,7 @@ import { timingSafeEqualStr } from "../security.js";
 import { verifySession } from "../session.js";
 import type { Env } from "../types.js";
 
-export const COOKIE_NAME = "fw_admin";
+export const COOKIE_NAME = "toudai_admin";
 
 export async function isAdminAuthorized(
   c: { env: Env; req: { header: (name: string) => string | undefined } },
