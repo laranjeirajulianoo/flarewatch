@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build:themes": "node scripts/build-themes.mjs",
+    "build:site": "node scripts/build-site.mjs",
     "build:node": "pnpm run build:themes && esbuild src/server-node.ts --bundle --minify --target=node22 --platform=node --format=esm --external:node:sqlite --outfile=dist/server-node.mjs",
     "start:node": "pnpm run build:node && node dist/server-node.mjs",
     "dev": "pnpm run build:themes && wrangler dev --local --port 8787",
