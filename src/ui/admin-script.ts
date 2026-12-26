@@ -338,8 +338,10 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
     };
 
     document.getElementById('logoutBtn').addEventListener('click', async () => {
-      await fetch('/api/admin/logout', { method: 'POST' });
-      location.reload();
+      const res = await fetch('/api/admin/logout', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (data.redirect) location.assign(data.redirect);
+      else location.reload();
     });
     document.getElementById('runNowBtn').addEventListener('click', async () => {
       const res = await fetch('/api/admin/check-now', { method: 'POST' });

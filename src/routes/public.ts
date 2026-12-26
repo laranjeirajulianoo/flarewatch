@@ -262,5 +262,6 @@ publicRoutes.post("/api/admin/login", async (c) => {
 
 publicRoutes.post("/api/admin/logout", (c) => {
   deleteCookie(c, COOKIE_NAME, { path: "/" });
-  return c.json({ ok: true });
+  const isCfAccess = Boolean(c.req.header("cf-access-jwt-assertion"));
+  return c.json({ ok: true, redirect: isCfAccess ? "/cdn-cgi/access/logout" : null });
 });
