@@ -746,6 +746,17 @@ describe("monitor edit, anti-flapping threshold, Telegram/ntfy alerts & SVG badg
   });
 });
 
+import { transformSync } from "esbuild";
+import { renderAdminScript } from "../src/ui/admin-script.js";
+
+describe("admin inline script syntax safety", () => {
+  it("emits syntactically valid JavaScript without broken template escapes", () => {
+    const js = renderAdminScript({ copyIcon: "", editIcon: "", pauseIcon: "", playIcon: "", trashIcon: "" }, []);
+    expect(() => transformSync(js, { loader: "js" })).not.toThrow();
+  });
+});
+
+
 
 
 

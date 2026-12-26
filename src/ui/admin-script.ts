@@ -106,7 +106,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       if (!rawHeadersMode) {
         const pairs = readKvPairs();
         if (pairs.length) {
-          rawEl.value = pairs.map(([k, v]) => k + ': ' + v).join('\n');
+          rawEl.value = pairs.map(([k, v]) => k + ': ' + v).join('\\n');
         }
         rawHeadersMode = true;
         kvWrap.classList.add('hidden');
@@ -125,7 +125,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
               return;
             }
           } else {
-            for (const line of raw.split(/\r?\n/)) {
+            for (const line of raw.split(/\\r?\\n/)) {
               const clean = line.trim();
               if (!clean) continue;
               const idx = clean.indexOf(':');
