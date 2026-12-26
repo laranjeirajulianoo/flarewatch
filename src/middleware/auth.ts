@@ -1,5 +1,6 @@
 import type { Context, Next } from "hono";
 import { getCookie } from "hono/cookie";
+import { verifyCloudflareAccessJwt } from "../cf-access.js";
 import { timingSafeEqualStr } from "../security.js";
 import { verifySession } from "../session.js";
 import type { Env } from "../types.js";
@@ -10,6 +11,14 @@ export async function isAdminAuthorized(
   c: { env: Env; req: { header: (name: string) => string | undefined } },
   cookieVal?: string,
 ): Promise<boolean> {
+  // Optional Cloudflare Access Zero Trust SSO (active only when both env vars are configured)
+  const cfTeam = c.env.CF_ACCESS_TEAM_DOMAIN?.trim();
+  const cfAud = c.env.CF_ACCESS_AUD?.trim();
+  if (cfTeam && cfAud) {
+    const cfJwt = c.req.header("cf-access-jwt-assertion");
+    if (cfJwt && (await verifyCloudflareAccessJwt(cfJwt, cfTeam, cfAud))) return true;
+  }
+
   const expected = c.env.ADMIN_TOKEN?.trim();
   if (!expected) return false;
   const authHeader = c.req.header("authorization") || "";

@@ -59,8 +59,16 @@ FlareWatch protects `/admin` and `/api/admin/*` with defense-in-depth:
    Put **Cloudflare Zero Trust → Access → Applications** in front of your custom domain paths:
    - Protect `/admin` and `/api/admin/*` with an **Allow** policy restricted to your email (One-Time PIN, Google, or GitHub SSO).
    - Leave `/`, `/api/status`, and `/api/ping/*` unprotected so your public status page and heartbeat pings keep working.
-   With Cloudflare Access enabled, unauthenticated visitors never even reach the `/admin` login form.
-5. **Self-Hosted / Docker Perimeter:** Put Caddy/Nginx with HTTPS in front of FlareWatch, or restrict `/admin` to your private network (Tailscale / Cloudflare Tunnel).
+   - **Optional seamless SSO (skip the second login prompt):** set `CF_ACCESS_TEAM_DOMAIN` (e.g. `myteam.cloudflareaccess.com`) and `CF_ACCESS_AUD` (Application Audience Tag) as Worker variables/secrets. FlareWatch verifies the `Cf-Access-Jwt-Assertion` RS256 JWT via WebCrypto against your team's JWKS.
+5. **Hide `/admin` Link on Public Page:** Toggle **"Hide `/admin` icon on the public status page"** under **Admin → Appearance**, or set `HIDE_ADMIN_LINK=1`. The `/admin` route stays accessible directly by URL.
+6. **Self-Hosted / Docker Perimeter:** Put Caddy/Nginx with HTTPS and Forward Auth (Authelia, Authentik, `oauth2-proxy`) in front of FlareWatch, or restrict `/admin` to your private network (Tailscale / Cloudflare Tunnel).
+
+## Architecture Decisions (ADRs)
+
+Key engineering trade-offs are documented under [`docs/adr/`](docs/adr/):
+- [ADR-0001](docs/adr/0001-dual-runtime-hono-sqlite.md): Dual-runtime TypeScript + Hono (Cloudflare Workers + Node 22 SQLite)
+- [ADR-0002](docs/adr/0002-layered-admin-auth.md): Layered Admin Auth (HMAC sessions, rate limit, optional Cloudflare Access SSO)
+- [ADR-0003](docs/adr/0003-build-time-and-d1-themes.md): Build-time presets + runtime D1 custom themes
 
 ## Verification & Quality Gates
 

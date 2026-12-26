@@ -210,6 +210,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
 
       document.getElementById('siteTitleInput').value = settings.site_title || '';
       document.getElementById('brandLogoInput').value = settings.brand_logo_url || '';
+      document.getElementById('hideAdminLinkInput').checked = settings.hide_admin_link === '1';
 
       themeCatalog = [
         ...BUILT_IN_THEMES,
@@ -249,7 +250,8 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
         method: 'PUT', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({
           site_title: document.getElementById('siteTitleInput').value,
-          brand_logo_url: document.getElementById('brandLogoInput').value
+          brand_logo_url: document.getElementById('brandLogoInput').value,
+          hide_admin_link: document.getElementById('hideAdminLinkInput').checked
         })
       });
       const d = await res.json();

@@ -2,7 +2,12 @@ import { escapeHtml } from "../security.js";
 import { FAVICON_DATA, ICONS, LOGO_SVG_SM, renderBrandMark, THEME_SCRIPT, type ThemeStylePayload } from "./shared.js";
 import { DESIGN_CSS } from "./styles.js";
 
-export function renderStatusPage(siteTitle: string, theme?: ThemeStylePayload, logoUrl?: string | null): string {
+export function renderStatusPage(
+  siteTitle: string,
+  theme?: ThemeStylePayload,
+  logoUrl?: string | null,
+  hideAdminLink = false,
+): string {
   const safeTitle = escapeHtml(siteTitle);
   return `<!doctype html>
 <html lang="en">
@@ -29,7 +34,7 @@ export function renderStatusPage(siteTitle: string, theme?: ThemeStylePayload, l
         </button>`
             : ""
         }
-        <a class="btn-icon" href="/admin" title="Admin dashboard" aria-label="Admin dashboard">${ICONS.sliders}</a>
+        ${!hideAdminLink ? `<a class="btn-icon" href="/admin" title="Admin dashboard" aria-label="Admin dashboard">${ICONS.sliders}</a>` : ""}
       </div>
     </header>
 

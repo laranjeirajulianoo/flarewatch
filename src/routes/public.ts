@@ -33,12 +33,14 @@ function getClientIpKey(header: (name: string) => string | undefined): string {
 async function loadBranding(env: Env): Promise<{
   siteTitle: string;
   logoUrl: string | null;
+  hideAdminLink: boolean;
   theme: { css: string; forcedMode: "light" | "dark" | null };
 }> {
   const defaultTitle = env.SITE_TITLE || "FlareWatch";
+  const envHide = env.HIDE_ADMIN_LINK === "1" || env.HIDE_ADMIN_LINK?.toLowerCase() === "true";
   try {
     const { results } = await env.DB.prepare(
-      "SELECT key, value FROM settings WHERE key IN ('theme_preset', 'custom_theme_json', 'site_title', 'brand_logo_url')",
+      "SELECT key, value FROM settings WHERE key IN ('theme_preset', 'custom_theme_json', 'site_title', 'brand_logo_url', 'hide_admin_link')",
     ).all<{ key: string; value: string }>();
     const map: Record<string, string> = {};
     for (const r of results) map[r.key] = r.value;
@@ -47,6 +49,7 @@ async function loadBranding(env: Env): Promise<{
     const rawLogo = map.brand_logo_url?.trim() || "";
     const logoCheck = rawLogo ? validateExternalUrl(rawLogo) : null;
     const logoUrl = logoCheck?.ok ? logoCheck.url.toString() : null;
+    const hideAdminLink = envHide || map.hide_admin_link === "1";
 
     const presetId = map.theme_preset || "instrument";
     let theme: { css: string; forcedMode: "light" | "dark" | null };
@@ -62,9 +65,9 @@ async function loadBranding(env: Env): Promise<{
       theme = buildThemeOverrideCss(presetId, presetId === "custom" ? map.custom_theme_json || null : null);
     }
 
-    return { siteTitle, logoUrl, theme };
+    return { siteTitle, logoUrl, hideAdminLink, theme };
   } catch {
-    return { siteTitle: defaultTitle, logoUrl: null, theme: buildThemeOverrideCss("instrument", null) };
+    return { siteTitle: defaultTitle, logoUrl: null, hideAdminLink: envHide, theme: buildThemeOverrideCss("instrument", null) };
   }
 }
 
@@ -72,7 +75,7 @@ export const publicRoutes = new Hono<{ Bindings: Env }>();
 
 publicRoutes.get("/", async (c) => {
   const brand = await loadBranding(c.env);
-  return c.html(renderStatusPage(brand.siteTitle, brand.theme, brand.logoUrl));
+  return c.html(renderStatusPage(brand.siteTitle, brand.theme, brand.logoUrl, brand.hideAdminLink));
 });
 
 publicRoutes.get("/admin", async (c) => {

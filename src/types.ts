@@ -1,6 +1,9 @@
 export interface Env {
   DB: D1Database;
   ADMIN_TOKEN?: string;
+  CF_ACCESS_TEAM_DOMAIN?: string;
+  CF_ACCESS_AUD?: string;
+  HIDE_ADMIN_LINK?: string;
   DISCORD_WEBHOOK_URL?: string;
   GENERIC_WEBHOOK_URL?: string;
   SITE_TITLE?: string;

@@ -256,3 +256,53 @@ describe("admin session & login rate limit", () => {
   });
 });
 
+import { verifyCloudflareAccessJwt } from "../src/cf-access.js";
+import { renderStatusPage } from "../src/ui/status-page.js";
+
+function toBase64Url(input: Uint8Array | string): string {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+describe("Cloudflare Access JWT & admin link visibility", () => {
+  it("verifies RS256 Cloudflare Access JWT and rejects wrong aud, expired, or tampered tokens", async () => {
+    const pair = (await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    )) as CryptoKeyPair;
+    const exported = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
+    const pubJwk: JsonWebKey & { kid?: string } = { ...exported, kid: "test-kid-1" };
+
+    const signJwt = async (payload: Record<string, unknown>) => {
+      const h = toBase64Url(JSON.stringify({ alg: "RS256", kid: "test-kid-1", typ: "JWT" }));
+      const p = toBase64Url(JSON.stringify(payload));
+      const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(`${h}.${p}`));
+      return `${h}.${p}.${toBase64Url(new Uint8Array(sig))}`;
+    };
+
+    const nowSec = 1_766_707_200;
+    const team = "myteam.cloudflareaccess.com";
+    const aud = "aud-tag-123";
+
+    const validJwt = await signJwt({ iss: `https://${team}`, aud: [aud], exp: nowSec + 600 });
+    expect(await verifyCloudflareAccessJwt(validJwt, team, aud, { nowSec, jwksKeys: [pubJwk] })).toBe(true);
+    expect(await verifyCloudflareAccessJwt(validJwt, team, "other-aud", { nowSec, jwksKeys: [pubJwk] })).toBe(false);
+    expect(await verifyCloudflareAccessJwt(validJwt, team, aud, { nowSec: nowSec + 700, jwksKeys: [pubJwk] })).toBe(false);
+
+    const tampered = `${validJwt.slice(0, -2)}AA`;
+    expect(await verifyCloudflareAccessJwt(tampered, team, aud, { nowSec, jwksKeys: [pubJwk] })).toBe(false);
+    expect(await verifyCloudflareAccessJwt(validJwt, "", aud, { nowSec, jwksKeys: [pubJwk] })).toBe(false);
+  });
+
+  it("hides the /admin icon on the public status page when hideAdminLink is enabled", () => {
+    const shown = renderStatusPage("Acme Status", undefined, null, false);
+    const hidden = renderStatusPage("Acme Status", undefined, null, true);
+    expect(shown).toContain('href="/admin"');
+    expect(hidden).not.toContain('href="/admin"');
+  });
+});
+
+

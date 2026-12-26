@@ -17,6 +17,9 @@ const { db, close } = createSqliteD1(DB_PATH, MIGRATIONS_DIR);
 const env: Env = {
   DB: db,
   ADMIN_TOKEN: process.env.ADMIN_TOKEN || "",
+  CF_ACCESS_TEAM_DOMAIN: process.env.CF_ACCESS_TEAM_DOMAIN,
+  CF_ACCESS_AUD: process.env.CF_ACCESS_AUD,
+  HIDE_ADMIN_LINK: process.env.HIDE_ADMIN_LINK,
   SITE_TITLE: process.env.SITE_TITLE || "FlareWatch",
   DISCORD_WEBHOOK_URL: process.env.DISCORD_WEBHOOK_URL,
   GENERIC_WEBHOOK_URL: process.env.GENERIC_WEBHOOK_URL,

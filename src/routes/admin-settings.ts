@@ -76,6 +76,15 @@ adminSettingsRoutes.put("/api/admin/settings", async (c) => {
     }
   }
 
+  if ("hide_admin_link" in body) {
+    const hide = body.hide_admin_link === true || body.hide_admin_link === "1" || body.hide_admin_link === "true";
+    if (hide) {
+      await upsertSetting("hide_admin_link", "1");
+    } else {
+      await c.env.DB.prepare("DELETE FROM settings WHERE key = ?").bind("hide_admin_link").run();
+    }
+  }
+
   if ("theme_preset" in body) {
     const preset = String(body.theme_preset ?? "instrument").trim();
     const isD1Theme = preset.startsWith("d1:") && preset.length > 3;

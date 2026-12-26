@@ -228,6 +228,10 @@ export function renderAdminPage(
               <label for="brandLogoInput">Company Logo URL (PNG, SVG, or WebP)</label>
               <input id="brandLogoInput" placeholder="https://example.com/logo.svg" />
             </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 14px;cursor:pointer">
+              <input id="hideAdminLinkInput" type="checkbox" style="width:auto" />
+              <span>Hide <code class="mono">/admin</code> icon on the public status page</span>
+            </label>
             <button class="btn btn-primary" type="submit">Save brand</button>
           </form>
         </div>

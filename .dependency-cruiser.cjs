@@ -41,7 +41,7 @@ module.exports = {
       name: "core-no-upper-layers",
       severity: "error",
       comment: "Core domain modules must not depend on HTTP routes, UI, middleware, or runtime adapters.",
-      from: { path: "^src/(checker|alerts|security|session|login-limit|theme|cache|types)\\.ts$" },
+      from: { path: "^src/(checker|alerts|security|session|login-limit|cf-access|theme|cache|types)\\.ts$" },
       to: { path: "^src/(routes|ui|middleware|adapters|server-node|index)" },
     },
   ],
