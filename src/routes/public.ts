@@ -153,8 +153,25 @@ publicRoutes.get("/api/status", async (c) => {
            WHERE m.is_public = 1
            ORDER BY i.started_at DESC
            LIMIT 15`,
-        ).all(),
+        ).all<{
+          id: number;
+          kind: string;
+          started_at: number;
+          resolved_at: number | null;
+          reason: string | null;
+          monitor_name: string;
+        }>(),
       ]);
+
+      const sanitizePublicReason = (kind: string, raw: string | null | undefined): string => {
+        if (kind === "ssl_expiring") return "SSL certificate expiring soon";
+        const msg = (raw || "").toLowerCase();
+        if (msg.includes("timed out") || msg.includes("timeout")) return "Service unresponsive";
+        if (msg.includes("heartbeat") || msg.includes("check-in") || msg.includes("missed")) {
+          return "Missed scheduled check-in";
+        }
+        return "Service unavailable";
+      };
 
       const logsByMonitor = new Map<string, Array<Pick<CheckLogRow, "status" | "latency_ms" | "checked_at">>>();
       for (const row of logsRes.results) {
@@ -193,7 +210,7 @@ publicRoutes.get("/api/status", async (c) => {
           last_latency_ms: m.last_latency_ms,
           avg_latency_ms,
           p95_latency_ms,
-          last_error: m.last_error,
+          last_error: m.last_error ? sanitizePublicReason("downtime", m.last_error) : null,
           ssl_days_left,
           uptime_pct,
           history,
@@ -229,12 +246,17 @@ publicRoutes.get("/api/status", async (c) => {
         nearest_ssl_days: nearestSslDays,
       };
 
+      const publicIncidents = incidentsRes.results.map((inc) => ({
+        ...inc,
+        reason: sanitizePublicReason(inc.kind, inc.reason),
+      }));
+
       const body = JSON.stringify({
         overall,
         summary,
         generatedAt: now,
         monitors: enriched,
-        incidents: incidentsRes.results,
+        incidents: publicIncidents,
       });
       setCachedStatus(c.env.DB, body);
       return body;

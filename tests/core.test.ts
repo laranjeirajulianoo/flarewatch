@@ -790,6 +790,47 @@ describe("admin inline script syntax safety", () => {
       close();
     }
   });
+
+  it("sanitizes internal diagnostic errors in public /api/status while preserving clean categories", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const now = Date.now();
+    try {
+      await db
+        .prepare(
+          "INSERT INTO monitors (id, name, type, url, status, last_error, is_public, is_paused, created_at, updated_at) VALUES ('m-pub', 'API', 'http', 'https://api.example.com', 'down', 'Response body did not contain expected keyword', 1, 0, ?, ?)",
+        )
+        .bind(now, now)
+        .run();
+      await db
+        .prepare("INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason) VALUES ('m-pub', 'downtime', ?, NULL, 'Response body did not contain expected keyword')")
+        .bind(now - 3000)
+        .run();
+      await db
+        .prepare("INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason) VALUES ('m-pub', 'downtime', ?, ?, 'Timed out after 8000ms')")
+        .bind(now - 2000, now - 1500)
+        .run();
+      await db
+        .prepare("INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason) VALUES ('m-pub', 'ssl_expiring', ?, NULL, 'Certificate expires in 5 days')")
+        .bind(now - 1000)
+        .run();
+
+      const res = await app.fetch(new Request("http://localhost/api/status"), { DB: db });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as {
+        monitors: Array<{ last_error: string | null }>;
+        incidents: Array<{ reason: string }>;
+      };
+
+      expect(data.monitors[0]?.last_error).toBe("Service unavailable");
+      expect(data.incidents.map((i) => i.reason)).toEqual([
+        "SSL certificate expiring soon",
+        "Service unresponsive",
+        "Service unavailable",
+      ]);
+    } finally {
+      close();
+    }
+  });
 });
 
 
