@@ -263,40 +263,34 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
         el.src = dataUrl;
       });
       const scale = Math.min(1, 128 / Math.max(img.width || 1, img.height || 1));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round((img.width || 128) * scale));
-      c.height = Math.max(1, Math.round((img.height || 128) * scale));
+      const c = Object.assign(document.createElement('canvas'), {
+        width: Math.max(1, Math.round((img.width || 128) * scale)),
+        height: Math.max(1, Math.round((img.height || 128) * scale)),
+      });
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       const webp = c.toDataURL('image/webp', 0.85);
       return webp.startsWith('data:image/webp;') ? webp : c.toDataURL('image/png');
     }
 
+    async function saveLogoData(dataUri, okMsg) {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ brand_logo_data: dataUri })
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { toast('Logo error: ' + (d.error || 'failed')); return; }
+      toast(okMsg);
+      setTimeout(() => location.reload(), 400);
+    }
+
     document.getElementById('logoFileInput').addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      try {
-        const res = await fetch('/api/admin/settings', {
-          method: 'PUT', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ brand_logo_data: await compressLogoFile(file) })
-        });
-        const d = await res.json();
-        if (!res.ok) { toast('Upload failed: ' + (d.error || 'error')); return; }
-        toast('Logo uploaded — reloading...');
-        setTimeout(() => location.reload(), 400);
-      } catch (err) {
-        toast(err && err.message ? err.message : 'Failed to process image');
-      } finally { e.target.value = ''; }
+      try { await saveLogoData(await compressLogoFile(file), 'Logo uploaded — reloading...'); }
+      catch (err) { toast(err && err.message ? err.message : 'Failed to process image'); }
+      finally { e.target.value = ''; }
     });
-
-    document.getElementById('removeLogoBtn').addEventListener('click', async () => {
-      const res = await fetch('/api/admin/settings', {
-        method: 'PUT', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ brand_logo_data: '' })
-      });
-      if (!res.ok) { toast('Failed to remove logo'); return; }
-      toast('Uploaded logo removed — reloading...');
-      setTimeout(() => location.reload(), 400);
-    });
+    document.getElementById('removeLogoBtn').addEventListener('click', () => saveLogoData('', 'Uploaded logo removed — reloading...'));
 
     document.getElementById('brandForm').addEventListener('submit', async (e) => {
       e.preventDefault();
