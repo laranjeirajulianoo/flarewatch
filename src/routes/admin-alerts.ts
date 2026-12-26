@@ -24,10 +24,19 @@ adminAlertRoutes.post("/api/admin/alerts", async (c) => {
   if (!name || name.length > 80) return c.json({ error: "Name must be 1-80 characters." }, 400);
 
   const rawType = String(body.type ?? "discord").trim().toLowerCase();
-  const type: AlertChannelType = rawType === "slack" || rawType === "generic" ? rawType : "discord";
+  const allowedTypes: AlertChannelType[] = ["discord", "slack", "telegram", "ntfy", "generic"];
+  const type: AlertChannelType = allowedTypes.includes(rawType as AlertChannelType)
+    ? (rawType as AlertChannelType)
+    : "discord";
 
   const check = validateExternalUrl(String(body.url ?? ""));
   if (!check.ok) return c.json({ error: check.error }, 400);
+  if (type === "telegram" && !check.url.searchParams.get("chat_id")?.trim()) {
+    return c.json(
+      { error: "Telegram URL must include ?chat_id=... (e.g. https://api.telegram.org/bot<TOKEN>/sendMessage?chat_id=<ID>)." },
+      400,
+    );
+  }
 
   const id = generateToken(8);
   const now = Date.now();

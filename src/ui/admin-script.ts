@@ -2,6 +2,7 @@ import { ICONS } from "./shared.js";
 
 export interface AdminScriptIcons {
   copyIcon: string;
+  editIcon: string;
   pauseIcon: string;
   playIcon: string;
   trashIcon: string;
@@ -16,10 +17,12 @@ export interface BuiltInThemeMeta {
 }
 
 export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: BuiltInThemeMeta[]): string {
-  const { copyIcon, pauseIcon, playIcon, trashIcon } = icons;
+  const { copyIcon, editIcon, pauseIcon, playIcon, trashIcon } = icons;
   return `
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const IC_COPY = ${JSON.stringify(copyIcon)};
+    const IC_EDIT = ${JSON.stringify(editIcon)};
+    const IC_SHIELD = ${JSON.stringify(ICONS.shield)};
     const IC_PAUSE = ${JSON.stringify(pauseIcon)};
     const IC_PLAY = ${JSON.stringify(playIcon)};
     const IC_TRASH = ${JSON.stringify(trashIcon)};
@@ -39,6 +42,8 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
     let monitorsPage = 1;
     let incidentsPage = 1;
     let searchTimer = null;
+    let editingMonitorId = null;
+    let monitorsCache = [];
 
     window.switchSection = (name) => {
       for (const s of ['monitors', 'incidents', 'alerts', 'appearance']) {
@@ -58,9 +63,66 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { monitorsPage = 1; loadMonitors(1); }, 220);
     };
-    window.openDrawer = () => document.getElementById('drawerBackdrop').classList.add('open');
+    window.openDrawer = () => {
+      editingMonitorId = null;
+      const form = document.getElementById('addForm');
+      form.reset();
+      document.getElementById('typeSelect').disabled = false;
+      document.getElementById('drawerTitle').textContent = 'New monitor';
+      document.getElementById('drawerSubmitBtn').textContent = 'Create monitor';
+      document.getElementById('savedHeadersHint').textContent = 'One Header: Value per line (or JSON object). Stored server-side and never shown publicly.';
+      document.getElementById('clearHeadersWrap').classList.add('hidden');
+      document.getElementById('clearHeadersInput').checked = false;
+      document.getElementById('advancedHttpWrap').open = false;
+      syncType();
+      document.getElementById('drawerBackdrop').classList.add('open');
+    };
+    window.openEditMonitor = (id) => {
+      const m = monitorsCache.find((item) => item.id === id);
+      if (!m) return;
+      editingMonitorId = m.id;
+      const form = document.getElementById('addForm');
+      form.reset();
+      form.elements.name.value = m.name || '';
+      form.elements.type.value = m.type || 'http';
+      document.getElementById('typeSelect').disabled = true;
+      form.elements.url.value = m.url || '';
+      form.elements.expected_status.value = String(m.expected_status ?? 200);
+      form.elements.interval_sec.value = String(m.interval_sec ?? 60);
+      form.elements.grace_sec.value = String(m.grace_sec ?? 60);
+      form.elements.failure_threshold.value = String(m.failure_threshold ?? 2);
+      form.elements.expected_body.value = m.expected_body || '';
+      form.elements.request_headers.value = '';
+      form.elements.is_public.checked = m.is_public !== 0;
+      form.elements.check_ssl.checked = m.check_ssl !== 0;
+      document.getElementById('drawerTitle').textContent = 'Edit monitor';
+      document.getElementById('drawerSubmitBtn').textContent = 'Save changes';
+      const hasHeaders = Boolean(m.has_custom_headers);
+      const headerNames = Array.isArray(m.custom_header_names) ? m.custom_header_names.join(', ') : '';
+      document.getElementById('savedHeadersHint').textContent = hasHeaders
+        ? 'Saved headers: ' + headerNames + '. Leave blank to keep existing values, or paste new headers to replace.'
+        : 'One Header: Value per line (or JSON object). Stored server-side and never shown publicly.';
+      document.getElementById('clearHeadersWrap').classList.toggle('hidden', !hasHeaders);
+      document.getElementById('clearHeadersInput').checked = false;
+      document.getElementById('advancedHttpWrap').open = Boolean(m.expected_body || hasHeaders || (m.failure_threshold && m.failure_threshold !== 2));
+      syncType();
+      document.getElementById('drawerBackdrop').classList.add('open');
+    };
     window.closeDrawer = () => document.getElementById('drawerBackdrop').classList.remove('open');
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+
+    window.syncAlertPlaceholder = () => {
+      const type = document.getElementById('alertType').value;
+      const input = document.getElementById('alertUrl');
+      const map = {
+        discord: 'https://discord.com/api/webhooks/...',
+        slack: 'https://hooks.slack.com/services/...',
+        telegram: 'https://api.telegram.org/bot<TOKEN>/sendMessage?chat_id=<CHAT_ID>',
+        ntfy: 'https://ntfy.sh/your-secret-topic',
+        generic: 'https://example.com/webhook',
+      };
+      input.placeholder = map[type] || map.generic;
+    };
 
     window.syncType = () => {
       const isHb = document.getElementById('typeSelect').value === 'heartbeat';
@@ -99,6 +161,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       const res = await fetch('/api/admin/monitors?' + params.toString());
       const data = await res.json();
       const list = data.monitors || [];
+      monitorsCache = list;
       if (activeFilter === 'all' && !q) {
         document.getElementById('navMonitorCount').textContent = String(data.total ?? list.length);
       }
@@ -109,6 +172,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
         tbody.innerHTML = list.map((m) => {
           const pingUrl = m.type === 'heartbeat' && m.ping_token ? location.origin + '/api/ping/' + m.ping_token : '';
           const curlCmd = pingUrl ? 'curl -fsS -m 10 ' + pingUrl : '';
+          const badgeMd = m.is_public ? '![' + String(m.name || 'Status').replace(/[\\[\\]]/g, '') + '](' + location.origin + '/badge/' + m.id + '.svg)' : '';
           const pillCls = m.is_paused ? 'warn' : m.status;
           const pillTxt = m.is_paused ? 'Paused' : m.status;
           return '<tr>' +
@@ -118,6 +182,8 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
             '<td class="num" style="color:var(--text-secondary)">' + m.interval_sec + 's' + (m.type === 'heartbeat' ? ' +' + m.grace_sec + 's' : '') + '</td>' +
             '<td style="text-align:right"><div class="actions">' +
               (curlCmd ? '<button class="btn-icon ghost" title="Copy curl command" aria-label="Copy curl" onclick="copyText(\\'' + esc(curlCmd) + '\\',\\'curl command\\')">' + IC_COPY + '</button>' : '') +
+              (badgeMd ? '<button class="btn-icon ghost" title="Copy SVG badge Markdown" aria-label="Copy SVG badge" onclick="copyText(\\'' + esc(badgeMd) + '\\',\\'Badge markdown\\')">' + IC_SHIELD + '</button>' : '') +
+              '<button class="btn-icon ghost" title="Edit monitor" aria-label="Edit monitor" onclick="openEditMonitor(\\'' + esc(m.id) + '\\')">' + IC_EDIT + '</button>' +
               '<button class="btn-icon ghost" title="' + (m.is_paused ? 'Resume' : 'Pause') + '" aria-label="' + (m.is_paused ? 'Resume' : 'Pause') + '" onclick="togglePause(\\'' + esc(m.id) + '\\',' + (m.is_paused ? 0 : 1) + ')">' + (m.is_paused ? IC_PLAY : IC_PAUSE) + '</button>' +
               '<button class="btn-icon danger" title="Delete" aria-label="Delete" onclick="delMonitor(\\'' + esc(m.id) + '\\')">' + IC_TRASH + '</button>' +
             '</div></td>' +
@@ -402,26 +468,34 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
     document.getElementById('addForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const res = await fetch('/api/admin/monitors', {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          name: fd.get('name'),
-          type: fd.get('type'),
-          url: fd.get('url') || null,
-          expected_status: Number(fd.get('expected_status') || 200),
-          expected_body: fd.get('expected_body') || null,
-          request_headers: fd.get('request_headers') || null,
-          interval_sec: Number(fd.get('interval_sec') || 60),
-          grace_sec: Number(fd.get('grace_sec') || 60),
-          is_public: fd.get('is_public') ? 1 : 0,
-          check_ssl: fd.get('check_ssl') ? 1 : 0
-        })
+      const isEdit = Boolean(editingMonitorId);
+      const payload = {
+        name: fd.get('name'),
+        type: document.getElementById('typeSelect').value,
+        url: fd.get('url') || null,
+        expected_status: Number(fd.get('expected_status') || 200),
+        expected_body: fd.get('expected_body') || null,
+        request_headers: fd.get('request_headers') || null,
+        clear_request_headers: Boolean(fd.get('clear_request_headers')),
+        failure_threshold: Number(fd.get('failure_threshold') || 2),
+        interval_sec: Number(fd.get('interval_sec') || 60),
+        grace_sec: Number(fd.get('grace_sec') || 60),
+        is_public: fd.get('is_public') ? 1 : 0,
+        check_ssl: fd.get('check_ssl') ? 1 : 0
+      };
+      const endpoint = isEdit ? '/api/admin/monitors/' + encodeURIComponent(editingMonitorId) : '/api/admin/monitors';
+      const res = await fetch(endpoint, {
+        method: isEdit ? 'PATCH' : 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok) { toast('Error: ' + (data.error || 'failed')); return; }
+      editingMonitorId = null;
+      document.getElementById('typeSelect').disabled = false;
       e.target.reset(); syncType(); closeDrawer();
-      toast('Monitor created');
-      loadMonitors(1);
+      toast(isEdit ? 'Monitor updated' : 'Monitor created');
+      loadMonitors(isEdit ? monitorsPage : 1);
     });
     document.getElementById('addAlertForm').addEventListener('submit', async (e) => {
       e.preventDefault();

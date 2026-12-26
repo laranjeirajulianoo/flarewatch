@@ -11,7 +11,7 @@ import {
 import { recordHeartbeatPing } from "../checker.js";
 import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "../login-limit.js";
 import { COOKIE_NAME, isAdminAuthorized } from "../middleware/auth.js";
-import { parseMaxLogoBytes, timingSafeEqualStr, validateExternalUrl, validateLogoDataUri } from "../security.js";
+import { escapeHtml, parseMaxLogoBytes, timingSafeEqualStr, validateExternalUrl, validateLogoDataUri } from "../security.js";
 import { createSession, SESSION_TTL_SEC } from "../session.js";
 import { buildThemeOverrideCss } from "../theme.js";
 import type { CheckLogRow, Env, MonitorRow } from "../types.js";
@@ -306,3 +306,71 @@ publicRoutes.post("/api/admin/logout", (c) => {
   const returnTo = `${new URL(c.req.url).origin}/`;
   return c.json({ ok: true, redirect: `https://${team}/cdn-cgi/access/logout?returnTo=${encodeURIComponent(returnTo)}` });
 });
+
+function renderBadgeSvg(label: string, message: string, color: string): string {
+  const safeLabel = escapeHtml(label.slice(0, 42));
+  const safeMsg = escapeHtml(message.slice(0, 32));
+  const labelW = Math.max(46, Math.round(safeLabel.length * 6.8 + 16));
+  const msgW = Math.max(54, Math.round(safeMsg.length * 6.8 + 16));
+  const totalW = labelW + msgW;
+  const labelX = Math.round(labelW / 2);
+  const msgX = labelW + Math.round(msgW / 2);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="20" role="img" aria-label="${safeLabel}: ${safeMsg}">
+  <title>${safeLabel}: ${safeMsg}</title>
+  <clipPath id="r"><rect width="${totalW}" height="20" rx="4" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="${labelW}" height="20" fill="#171a18"/>
+    <rect x="${labelW}" width="${msgW}" height="20" fill="${color}"/>
+  </g>
+  <g fill="#f2efe9" text-anchor="middle" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="600">
+    <text x="${labelX}" y="14">${safeLabel}</text>
+    <text x="${msgX}" y="14">${safeMsg}</text>
+  </g>
+</svg>`;
+}
+
+publicRoutes.get("/badge/:id", async (c) => {
+  const rawId = c.req.param("id");
+  const id = rawId.endsWith(".svg") ? rawId.slice(0, -4) : rawId;
+  const monitor = await c.env.DB.prepare(
+    "SELECT id, name, status FROM monitors WHERE id = ? AND is_public = 1 AND is_paused = 0",
+  )
+    .bind(id)
+    .first<Pick<MonitorRow, "id" | "name" | "status">>();
+
+  if (!monitor) {
+    return new Response(renderBadgeSvg("status", "unavailable", "#6e685d"), {
+      status: 404,
+      headers: {
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": "public, max-age=60",
+      },
+    });
+  }
+
+  const logs = await c.env.DB.prepare(
+    "SELECT status FROM check_logs WHERE monitor_id = ? ORDER BY checked_at DESC LIMIT 45",
+  )
+    .bind(monitor.id)
+    .all<{ status: "up" | "down" }>();
+  const total = logs.results.length;
+  const upCount = logs.results.filter((l) => l.status === "up").length;
+  const uptimeSuffix = total > 0 ? ` ${((upCount / total) * 100).toFixed(total >= 20 ? 1 : 0)}%` : "";
+
+  const color = monitor.status === "up" ? "#15803d" : monitor.status === "down" ? "#c82829" : "#6e685d";
+  const text =
+    monitor.status === "up"
+      ? `up${uptimeSuffix}`
+      : monitor.status === "down"
+        ? "down"
+        : "pending";
+
+  return new Response(renderBadgeSvg(monitor.name, text, color), {
+    headers: {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+      "Cache-Control": "public, max-age=60",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+});
+

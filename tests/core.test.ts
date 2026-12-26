@@ -513,6 +513,204 @@ describe("HTTP response keyword match & custom request headers", () => {
   });
 });
 
+import { sendToChannel } from "../src/alerts.js";
+import { runCronCycle } from "../src/checker.js";
+
+describe("monitor edit, anti-flapping threshold, Telegram/ntfy alerts & SVG badges", () => {
+  it("edits monitors via PATCH without losing history or overwriting headers unless requested", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const env = { DB: db, ADMIN_TOKEN: "test-admin-secret" };
+    const authHeaders = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+    try {
+      const createRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            name: "API v1",
+            type: "http",
+            url: "https://api.example.com/v1",
+            request_headers: "Authorization: Bearer initial_secret",
+            failure_threshold: 3,
+          }),
+        }),
+        env,
+      );
+      const { id } = (await createRes.json()) as { id: string };
+
+      // Edit name and keyword while leaving request_headers empty -> keeps existing secret header
+      const patchRes = await app.fetch(
+        new Request(`http://localhost/api/admin/monitors/${id}`, {
+          method: "PATCH",
+          headers: authHeaders,
+          body: JSON.stringify({
+            name: "API v2",
+            expected_body: '"ok":true',
+            failure_threshold: 2,
+          }),
+        }),
+        env,
+      );
+      expect(patchRes.status).toBe(200);
+
+      const stored = await db
+        .prepare("SELECT name, expected_body, request_headers, failure_threshold FROM monitors WHERE id = ?")
+        .bind(id)
+        .first<{ name: string; expected_body: string | null; request_headers: string | null; failure_threshold: number }>();
+      expect(stored?.name).toBe("API v2");
+      expect(stored?.expected_body).toBe('"ok":true');
+      expect(stored?.failure_threshold).toBe(2);
+      expect(stored?.request_headers).toContain("initial_secret");
+
+      // Explicitly clear headers
+      const clearRes = await app.fetch(
+        new Request(`http://localhost/api/admin/monitors/${id}`, {
+          method: "PATCH",
+          headers: authHeaders,
+          body: JSON.stringify({ clear_request_headers: true }),
+        }),
+        env,
+      );
+      expect(clearRes.status).toBe(200);
+      const cleared = await db
+        .prepare("SELECT request_headers FROM monitors WHERE id = ?")
+        .bind(id)
+        .first<{ request_headers: string | null }>();
+      expect(cleared?.request_headers).toBeNull();
+    } finally {
+      close();
+    }
+  });
+
+  it("requires consecutive failures matching failure_threshold before marking down and opening an incident", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const env = { DB: db, ADMIN_TOKEN: "test-admin-secret" };
+    const authHeaders = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+    try {
+      const createRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            name: "Flaky API",
+            type: "http",
+            url: "https://flaky.example.com/health",
+            failure_threshold: 2,
+            check_ssl: 0,
+          }),
+        }),
+        env,
+      );
+      const { id } = (await createRes.json()) as { id: string };
+
+      const okFetch: typeof fetch = async () => new Response("ok", { status: 200 });
+      const failFetch: typeof fetch = async () => new Response("err", { status: 503 });
+
+      const t0 = 1_766_800_000_000;
+      await runCronCycle(env, t0, okFetch);
+      let row = await db.prepare("SELECT status, consecutive_failures FROM monitors WHERE id = ?").bind(id).first<{ status: string; consecutive_failures: number }>();
+      expect(row).toEqual({ status: "up", consecutive_failures: 0 });
+
+      // 1st failure: stays UP, consecutive_failures = 1, 0 incidents
+      await runCronCycle(env, t0 + 65_000, failFetch);
+      row = await db.prepare("SELECT status, consecutive_failures FROM monitors WHERE id = ?").bind(id).first<{ status: string; consecutive_failures: number }>();
+      expect(row).toEqual({ status: "up", consecutive_failures: 1 });
+      let inc = await db.prepare("SELECT COUNT(*) AS n FROM incidents WHERE monitor_id = ?").bind(id).first<{ n: number }>();
+      expect(inc?.n).toBe(0);
+
+      // 2nd consecutive failure: transitions to DOWN and opens 1 incident
+      await runCronCycle(env, t0 + 130_000, failFetch);
+      row = await db.prepare("SELECT status, consecutive_failures FROM monitors WHERE id = ?").bind(id).first<{ status: string; consecutive_failures: number }>();
+      expect(row).toEqual({ status: "down", consecutive_failures: 2 });
+      inc = await db.prepare("SELECT COUNT(*) AS n FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL").bind(id).first<{ n: number }>();
+      expect(inc?.n).toBe(1);
+
+      // Recovery: resets consecutive_failures to 0 and resolves incident
+      await runCronCycle(env, t0 + 195_000, okFetch);
+      row = await db.prepare("SELECT status, consecutive_failures FROM monitors WHERE id = ?").bind(id).first<{ status: string; consecutive_failures: number }>();
+      expect(row).toEqual({ status: "up", consecutive_failures: 0 });
+      inc = await db.prepare("SELECT COUNT(*) AS n FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL").bind(id).first<{ n: number }>();
+      expect(inc?.n).toBe(0);
+    } finally {
+      close();
+    }
+  });
+
+  it("delivers Telegram and ntfy alerts and serves embeddable SVG badges for public monitors only", async () => {
+    let tgBody: Record<string, unknown> = {};
+    let tgUrl = "";
+    const tgSent = await sendToChannel(
+      { type: "telegram", url: "https://api.telegram.org/bot123:abc/sendMessage?chat_id=-100999" },
+      { monitorName: "MC", monitorType: "http", target: "https://mc.example.com", event: "down", reason: "Offline", timestampMs: Date.now() },
+      async (url, init) => {
+        tgUrl = String(url);
+        tgBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response('{"ok":true}', { status: 200 });
+      },
+    );
+    expect(tgSent).toBe(true);
+    expect(tgUrl).toBe("https://api.telegram.org/bot123:abc/sendMessage");
+    expect(tgBody.chat_id).toBe("-100999");
+
+    let ntfyTitle = "";
+    let ntfyPriority = "";
+    const ntfySent = await sendToChannel(
+      { type: "ntfy", url: "https://ntfy.sh/flarewatch-test" },
+      { monitorName: "MC", monitorType: "http", target: "https://mc.example.com", event: "down", reason: "Offline", timestampMs: Date.now() },
+      async (_url, init) => {
+        const h = new Headers(init?.headers);
+        ntfyTitle = h.get("Title") || "";
+        ntfyPriority = h.get("Priority") || "";
+        return new Response("ok", { status: 200 });
+      },
+    );
+    expect(ntfySent).toBe(true);
+    expect(ntfyTitle).toBe("[DOWN] MC");
+    expect(ntfyPriority).toBe("high");
+
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const env = { DB: db, ADMIN_TOKEN: "test-admin-secret" };
+    const authHeaders = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+    try {
+      const pubRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ name: "Public API", type: "http", url: "https://example.com", is_public: 1 }),
+        }),
+        env,
+      );
+      const { id: pubId } = (await pubRes.json()) as { id: string };
+
+      const privRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ name: "Private API", type: "http", url: "https://example.com", is_public: 0 }),
+        }),
+        env,
+      );
+      const { id: privId } = (await privRes.json()) as { id: string };
+
+      await db.prepare("UPDATE monitors SET status = 'up' WHERE id = ?").bind(pubId).run();
+      await db.prepare("INSERT INTO check_logs (monitor_id, status, checked_at) VALUES (?, 'up', ?)").bind(pubId, Date.now()).run();
+
+      const badgeRes = await app.fetch(new Request(`http://localhost/badge/${pubId}.svg`), env);
+      expect(badgeRes.status).toBe(200);
+      expect(badgeRes.headers.get("content-type")).toContain("image/svg+xml");
+      const svg = await badgeRes.text();
+      expect(svg).toContain("Public API");
+      expect(svg).toContain("up 100%");
+
+      const privBadge = await app.fetch(new Request(`http://localhost/badge/${privId}.svg`), env);
+      expect(privBadge.status).toBe(404);
+    } finally {
+      close();
+    }
+  });
+});
+
+
 
 
 

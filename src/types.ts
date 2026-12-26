@@ -29,6 +29,8 @@ export interface MonitorRow {
   timeout_ms: number;
   interval_sec: number;
   grace_sec: number;
+  failure_threshold?: number;
+  consecutive_failures?: number;
   ping_token: string | null;
   check_ssl: number;
   ssl_expires_at: number | null;

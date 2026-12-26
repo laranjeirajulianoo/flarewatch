@@ -282,14 +282,24 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
           }
         }
 
+        const threshold = Math.min(Math.max(Number(monitor.failure_threshold ?? 2), 1), 10);
+        const nextConsecutiveFailures = res.status === "down" ? (monitor.consecutive_failures ?? 0) + 1 : 0;
+        const effectiveStatus: "pending" | "up" | "down" =
+          res.status === "up"
+            ? "up"
+            : nextConsecutiveFailures >= threshold
+              ? "down"
+              : monitor.status;
+
         await env.DB.batch([
           env.DB.prepare(
             `UPDATE monitors
-             SET status = ?, last_checked_at = ?, last_latency_ms = ?, last_error = ?,
+             SET status = ?, consecutive_failures = ?, last_checked_at = ?, last_latency_ms = ?, last_error = ?,
                  ssl_expires_at = ?, ssl_last_checked_at = ?, ssl_alerted = ?, updated_at = ?
              WHERE id = ?`,
           ).bind(
-            res.status,
+            effectiveStatus,
+            nextConsecutiveFailures,
             nowMs,
             res.latencyMs,
             res.error,
@@ -305,14 +315,16 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
           ).bind(monitor.id, res.status, res.statusCode, res.latencyMs, res.error, nowMs),
         ]);
 
-        await handleStatusTransition(
-          env,
-          monitor,
-          res.status,
-          res.error || "Check failed",
-          res.latencyMs,
-          nowMs,
-        );
+        if (effectiveStatus === "up" || effectiveStatus === "down") {
+          await handleStatusTransition(
+            env,
+            monitor,
+            effectiveStatus,
+            res.error || "Check failed",
+            res.latencyMs,
+            nowMs,
+          );
+        }
       }),
     );
   }

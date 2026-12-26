@@ -1,7 +1,7 @@
-import { validateExternalUrl } from "./security.js";
+import { escapeHtml, validateExternalUrl } from "./security.js";
 import type { AlertEvent, Env } from "./types.js";
 
-export type AlertChannelType = "discord" | "slack" | "generic";
+export type AlertChannelType = "discord" | "slack" | "telegram" | "ntfy" | "generic";
 
 export interface AlertChannelRow {
   id: string;
@@ -79,9 +79,35 @@ function buildSlackPayload(evt: AlertEvent): Record<string, unknown> {
   };
 }
 
+function formatEventTag(event: AlertEvent["event"]): string {
+  if (event === "down") return "DOWN";
+  if (event === "recovered") return "RECOVERED";
+  if (event === "ssl_expiring") return "SSL EXPIRING";
+  return "TEST";
+}
+
+function buildTelegramText(evt: AlertEvent): string {
+  const tag = formatEventTag(evt.event);
+  const lines = [
+    `<b>[${tag}] ${escapeHtml(evt.monitorName)}</b>`,
+    `Type: <code>${escapeHtml(evt.monitorType.toUpperCase())}</code>`,
+    `Target: <code>${escapeHtml(evt.target || "Heartbeat")}</code>`,
+  ];
+  if (evt.latencyMs != null) lines.push(`Latency: <code>${evt.latencyMs} ms</code>`);
+  lines.push(`Details: ${escapeHtml(evt.reason.slice(0, 500))}`);
+  return lines.join("\n");
+}
+
 export function buildChannelPayload(type: AlertChannelType, evt: AlertEvent): Record<string, unknown> {
   if (type === "discord") return buildDiscordPayload(evt);
   if (type === "slack") return buildSlackPayload(evt);
+  if (type === "telegram") {
+    return {
+      text: buildTelegramText(evt),
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    };
+  }
   return {
     source: "flarewatch",
     ...evt,
@@ -109,11 +135,72 @@ async function postJson(url: string, body: Record<string, unknown>, fetchImpl: t
   }
 }
 
+async function postTelegram(url: string, evt: AlertEvent, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const check = validateExternalUrl(url);
+  if (!check.ok) return false;
+  const parsed = check.url;
+  const chatId = parsed.searchParams.get("chat_id")?.trim();
+  if (!chatId) return false;
+  parsed.searchParams.delete("chat_id");
+  return postJson(
+    parsed.toString(),
+    {
+      chat_id: chatId,
+      ...buildChannelPayload("telegram", evt),
+    },
+    fetchImpl,
+  );
+}
+
+async function postNtfy(url: string, evt: AlertEvent, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const check = validateExternalUrl(url);
+  if (!check.ok) return false;
+  const tag = formatEventTag(evt.event);
+  const priority = evt.event === "down" ? "high" : evt.event === "test" ? "low" : "default";
+  const ntfyTags =
+    evt.event === "down"
+      ? "rotating_light"
+      : evt.event === "recovered"
+        ? "white_check_mark"
+        : evt.event === "ssl_expiring"
+          ? "warning"
+          : "bell";
+  const lines = [
+    `Type: ${evt.monitorType.toUpperCase()}`,
+    `Target: ${evt.target || "Heartbeat"}`,
+    ...(evt.latencyMs != null ? [`Latency: ${evt.latencyMs} ms`] : []),
+    `Details: ${evt.reason.slice(0, 500)}`,
+  ];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetchImpl(check.url.toString(), {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        Title: `[${tag}] ${evt.monitorName}`.slice(0, 120),
+        Priority: priority,
+        Tags: ntfyTags,
+        "User-Agent": "FlareWatch/0.2",
+      },
+      body: lines.join("\n"),
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function sendToChannel(
   channel: Pick<AlertChannelRow, "type" | "url">,
   evt: AlertEvent,
   fetchImpl: typeof fetch = fetch,
 ): Promise<boolean> {
+  if (channel.type === "telegram") return postTelegram(channel.url, evt, fetchImpl);
+  if (channel.type === "ntfy") return postNtfy(channel.url, evt, fetchImpl);
   return postJson(channel.url, buildChannelPayload(channel.type, evt), fetchImpl);
 }
 

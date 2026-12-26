@@ -57,6 +57,7 @@ export function renderAdminPage(
   }
 
   const copyIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>`;
+  const editIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
   const pauseIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`;
   const playIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>`;
   const trashIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
@@ -178,10 +179,12 @@ export function renderAdminPage(
               </div>
               <div class="field">
                 <label for="alertType">Provider</label>
-                <select id="alertType" name="type">
+                <select id="alertType" name="type" onchange="syncAlertPlaceholder()">
                   <option value="discord">Discord Webhook</option>
                   <option value="slack">Slack Incoming Webhook</option>
-                  <option value="generic">Generic JSON (ntfy / Apprise / Custom)</option>
+                  <option value="telegram">Telegram Bot API</option>
+                  <option value="ntfy">ntfy.sh / Self-hosted ntfy</option>
+                  <option value="generic">Generic JSON Webhook</option>
                 </select>
               </div>
             </div>
@@ -280,9 +283,9 @@ export function renderAdminPage(
 
   <!-- SLIDE-OVER DRAWER -->
   <div id="drawerBackdrop" class="drawer-backdrop" onclick="if(event.target===this)closeDrawer()">
-    <div class="drawer" role="dialog" aria-modal="true" aria-label="New monitor">
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
       <div class="drawer-head">
-        <h2>New monitor</h2>
+        <h2 id="drawerTitle">New monitor</h2>
         <button class="btn-icon ghost" type="button" onclick="closeDrawer()" aria-label="Close">${ICONS.close}</button>
       </div>
       <form id="addForm">
@@ -306,18 +309,23 @@ export function renderAdminPage(
           <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-secondary)">Advanced HTTP options</summary>
           <div style="margin-top:10px">
             <div class="field">
+              <label for="thresholdInput">Consecutive failures before alert</label>
+              <input id="thresholdInput" name="failure_threshold" type="number" value="2" min="1" max="10" />
+            </div>
+            <div class="field">
               <label for="expectedBodyInput">Expected response keyword (optional)</label>
               <input id="expectedBodyInput" name="expected_body" class="mono" placeholder='"current_state":"running"' maxlength="256" />
             </div>
             <div class="field" style="margin-bottom:4px">
               <label for="requestHeadersInput">Custom request headers (optional)</label>
               <textarea id="requestHeadersInput" name="request_headers" class="code-area" style="min-height:76px" spellcheck="false" placeholder="Authorization: Bearer ...&#10;Accept: application/json"></textarea>
-              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">One <code class="mono">Header: Value</code> per line (or JSON object). Stored server-side and never shown publicly.</div>
+              <div id="savedHeadersHint" style="font-size:11px;color:var(--text-muted);margin-top:4px">One <code class="mono">Header: Value</code> per line (or JSON object). Stored server-side and never shown publicly.</div>
+              <label id="clearHeadersWrap" class="check-line hidden" style="margin-top:6px"><input type="checkbox" id="clearHeadersInput" name="clear_request_headers" /> Clear saved custom headers</label>
             </div>
           </div>
         </details>
         <div style="display:flex;gap:8px;margin-top:18px">
-          <button class="btn btn-primary" type="submit" style="flex:1">Create monitor</button>
+          <button id="drawerSubmitBtn" class="btn btn-primary" type="submit" style="flex:1">Create monitor</button>
           <button class="btn" type="button" onclick="closeDrawer()">Cancel</button>
         </div>
       </form>
@@ -326,7 +334,7 @@ export function renderAdminPage(
 
   <div id="toast" class="toast"></div>
 
-  <script>${renderAdminScript({ copyIcon, pauseIcon, playIcon, trashIcon }, builtInThemeMeta)}</script>
+  <script>${renderAdminScript({ copyIcon, editIcon, pauseIcon, playIcon, trashIcon }, builtInThemeMeta)}</script>
 </body>
 </html>`;
 }
