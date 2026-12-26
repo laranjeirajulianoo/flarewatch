@@ -302,6 +302,20 @@ export function renderAdminPage(
         </div>
         <label class="check-line"><input type="checkbox" name="is_public" checked /> Show on public status page</label>
         <label class="check-line" id="sslWrap"><input type="checkbox" name="check_ssl" checked /> Alert when SSL expires in ≤ 14 days</label>
+        <details id="advancedHttpWrap" style="margin-top:12px;border:1px solid var(--border);border-radius:7px;padding:10px 12px;background:var(--bg)">
+          <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-secondary)">Advanced HTTP options</summary>
+          <div style="margin-top:10px">
+            <div class="field">
+              <label for="expectedBodyInput">Expected response keyword (optional)</label>
+              <input id="expectedBodyInput" name="expected_body" class="mono" placeholder='"current_state":"running"' maxlength="256" />
+            </div>
+            <div class="field" style="margin-bottom:4px">
+              <label for="requestHeadersInput">Custom request headers (optional)</label>
+              <textarea id="requestHeadersInput" name="request_headers" class="code-area" style="min-height:76px" spellcheck="false" placeholder="Authorization: Bearer ...&#10;Accept: application/json"></textarea>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">One <code class="mono">Header: Value</code> per line (or JSON object). Stored server-side and never shown publicly.</div>
+            </div>
+          </div>
+        </details>
         <div style="display:flex;gap:8px;margin-top:18px">
           <button class="btn btn-primary" type="submit" style="flex:1">Create monitor</button>
           <button class="btn" type="button" onclick="closeDrawer()">Cancel</button>

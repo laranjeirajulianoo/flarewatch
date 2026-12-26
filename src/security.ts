@@ -127,3 +127,102 @@ export function validateLogoDataUri(
   return { ok: true, mime: `image/${subtype}`, dataUri: trimmed, bytes };
 }
 
+const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
+const FORBIDDEN_REQUEST_HEADERS = new Set([
+  "host",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "upgrade",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "cf-connecting-ip",
+  "cf-worker",
+  "x-forwarded-for",
+  "x-real-ip",
+]);
+
+export function validateExpectedBody(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  const trimmed = String(raw).trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (trimmed.length > 256) {
+    return { ok: false, error: "Expected response keyword must be 256 characters or fewer." };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function validateRequestHeaders(
+  raw: unknown,
+): { ok: true; json: string | null; headers: Record<string, string> } | { ok: false; error: string } {
+  if (raw === null || raw === undefined) return { ok: true, json: null, headers: {} };
+
+  let entries: Array<[string, string]> = [];
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return { ok: true, json: null, headers: {} };
+    if (trimmed.length > 4096) {
+      return { ok: false, error: "Custom headers payload exceeds 4 KB limit." };
+    }
+    if (trimmed.startsWith("{")) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        return { ok: false, error: "Custom headers JSON is invalid." };
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { ok: false, error: "Custom headers JSON must be a flat key-value object." };
+      }
+      entries = Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, String(v ?? "")]);
+    } else {
+      for (const line of trimmed.split(/\r?\n/)) {
+        const clean = line.trim();
+        if (!clean) continue;
+        const idx = clean.indexOf(":");
+        if (idx <= 0) {
+          return { ok: false, error: `Invalid header line "${clean.slice(0, 40)}". Use "Header-Name: value".` };
+        }
+        entries.push([clean.slice(0, idx).trim(), clean.slice(idx + 1).trim()]);
+      }
+    }
+  } else if (typeof raw === "object" && !Array.isArray(raw)) {
+    entries = Object.entries(raw as Record<string, unknown>).map(([k, v]) => [k, String(v ?? "")]);
+  } else {
+    return { ok: false, error: "Custom headers must be a JSON object or Key: Value lines." };
+  }
+
+  if (entries.length === 0) return { ok: true, json: null, headers: {} };
+  if (entries.length > 10) {
+    return { ok: false, error: "A maximum of 10 custom request headers is allowed." };
+  }
+
+  const normalized: Record<string, string> = {};
+  for (const [rawKey, rawVal] of entries) {
+    const key = rawKey.trim();
+    const val = rawVal.trim();
+    if (!key || key.length > 64 || !HEADER_NAME_RE.test(key)) {
+      return { ok: false, error: `Invalid header name "${key.slice(0, 32)}".` };
+    }
+    if (FORBIDDEN_REQUEST_HEADERS.has(key.toLowerCase())) {
+      return { ok: false, error: `Header "${key}" is not allowed.` };
+    }
+    if (!val || val.length > 1024 || /[\r\n]/.test(val)) {
+      return { ok: false, error: `Invalid value for header "${key}".` };
+    }
+    normalized[key] = val;
+  }
+
+  return { ok: true, json: JSON.stringify(normalized), headers: normalized };
+}
+
+export function parseStoredRequestHeaders(raw: string | null | undefined): Record<string, string> {
+  if (!raw) return {};
+  const check = validateRequestHeaders(raw);
+  return check.ok ? check.headers : {};
+}
+
+

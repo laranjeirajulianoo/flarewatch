@@ -395,5 +395,124 @@ describe("brand logo upload, dynamic favicon & DB non-accumulation", () => {
   });
 });
 
+import { validateExpectedBody, validateRequestHeaders } from "../src/security.js";
+
+describe("HTTP response keyword match & custom request headers", () => {
+  it("validates custom headers (lines and JSON) and blocks forbidden/CRLF headers", () => {
+    const lines = validateRequestHeaders("Authorization: Bearer ptlc_123\nAccept: application/json");
+    expect(lines.ok).toBe(true);
+    if (lines.ok) {
+      expect(lines.headers).toEqual({ Authorization: "Bearer ptlc_123", Accept: "application/json" });
+    }
+
+    const json = validateRequestHeaders('{"X-API-Key":"abc"}');
+    expect(json.ok).toBe(true);
+
+    expect(validateRequestHeaders("Host: evil.com").ok).toBe(false);
+    expect(validateRequestHeaders("X-Forwarded-For: 1.2.3.4").ok).toBe(false);
+    expect(validateRequestHeaders("InvalidHeaderWithoutColon").ok).toBe(false);
+    expect(validateExpectedBody("a".repeat(257)).ok).toBe(false);
+    expect(validateExpectedBody('  "current_state":"running"  ')).toEqual({ ok: true, value: '"current_state":"running"' });
+  });
+
+  it("sends custom headers and verifies expected_body keyword in performHttpCheck", async () => {
+    let capturedAuth: string | null = null;
+    const mockFetch: typeof fetch = async (_url, init) => {
+      const h = new Headers(init?.headers);
+      capturedAuth = h.get("Authorization");
+      return new Response(JSON.stringify({ attributes: { current_state: "running" } }), { status: 200 });
+    };
+
+    const baseMonitor = {
+      id: "m1",
+      name: "Minecraft",
+      type: "http" as const,
+      url: "https://painel.blazebr.com/api/client/servers/abc/resources",
+      method: "GET",
+      expected_status: 200,
+      expected_body: '"current_state":"running"',
+      request_headers: JSON.stringify({ Authorization: "Bearer ptlc_secret", Accept: "application/json" }),
+      timeout_ms: 5000,
+      interval_sec: 60,
+      grace_sec: 60,
+      ping_token: null,
+      check_ssl: 0,
+      ssl_expires_at: null,
+      ssl_last_checked_at: null,
+      ssl_alerted: 0,
+      is_public: 1,
+      is_paused: 0,
+      status: "pending" as const,
+      last_checked_at: null,
+      last_ping_at: null,
+      last_latency_ms: null,
+      last_error: null,
+      created_at: Date.now(),
+      updated_at: Date.now(),
+    };
+
+    const up = await performHttpCheck(baseMonitor, mockFetch);
+    expect(up.status).toBe("up");
+    expect(capturedAuth).toBe("Bearer ptlc_secret");
+
+    const offlineFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ attributes: { current_state: "offline" } }), { status: 200 });
+    const down = await performHttpCheck(baseMonitor, offlineFetch);
+    expect(down.status).toBe("down");
+    expect(down.statusCode).toBe(200);
+    expect(down.error).toContain("expected keyword");
+  });
+
+  it("persists expected_body/request_headers via admin API and redacts secret header values on GET", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const env = { DB: db, ADMIN_TOKEN: "test-admin-secret" };
+    const authHeaders = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+    try {
+      const createRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            name: "MC Server",
+            type: "http",
+            url: "https://painel.blazebr.com/api/client/servers/abc123/resources",
+            expected_status: 200,
+            expected_body: '"current_state":"running"',
+            request_headers: "Authorization: Bearer ptlc_super_secret\nAccept: application/json",
+            interval_sec: 60,
+            is_public: 1,
+            check_ssl: 0,
+          }),
+        }),
+        env,
+      );
+      expect(createRes.status).toBe(201);
+
+      const listRes = await app.fetch(new Request("http://localhost/api/admin/monitors", { headers: authHeaders }), env);
+      const listJson = (await listRes.json()) as {
+        monitors: Array<{
+          expected_body: string | null;
+          request_headers: string | null;
+          has_custom_headers: boolean;
+          custom_header_names: string[];
+        }>;
+      };
+      expect(listJson.monitors).toHaveLength(1);
+      expect(listJson.monitors[0]?.expected_body).toBe('"current_state":"running"');
+      expect(listJson.monitors[0]?.request_headers).toBeNull();
+      expect(listJson.monitors[0]?.has_custom_headers).toBe(true);
+      expect(listJson.monitors[0]?.custom_header_names).toEqual(["Authorization", "Accept"]);
+
+      const publicRes = await app.fetch(new Request("http://localhost/api/status"), env);
+      const publicText = await publicRes.text();
+      expect(publicText).not.toContain("ptlc_super_secret");
+      expect(publicText).not.toContain("request_headers");
+    } finally {
+      close();
+    }
+  });
+});
+
+
 
 

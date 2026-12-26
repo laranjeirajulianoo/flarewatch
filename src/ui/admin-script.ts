@@ -67,6 +67,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       document.getElementById('urlWrap').classList.toggle('hidden', isHb);
       document.getElementById('statusWrap').classList.toggle('hidden', isHb);
       document.getElementById('sslWrap').classList.toggle('hidden', isHb);
+      document.getElementById('advancedHttpWrap').classList.toggle('hidden', isHb);
       document.getElementById('graceWrap').classList.toggle('hidden', !isHb);
     };
 
@@ -408,6 +409,8 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
           type: fd.get('type'),
           url: fd.get('url') || null,
           expected_status: Number(fd.get('expected_status') || 200),
+          expected_body: fd.get('expected_body') || null,
+          request_headers: fd.get('request_headers') || null,
           interval_sec: Number(fd.get('interval_sec') || 60),
           grace_sec: Number(fd.get('grace_sec') || 60),
           is_public: fd.get('is_public') ? 1 : 0,

@@ -1,8 +1,38 @@
 import { dispatchAlert } from "./alerts.js";
-import { validateExternalUrl } from "./security.js";
+import { parseStoredRequestHeaders, validateExternalUrl } from "./security.js";
 import type { Env, MonitorRow } from "./types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_BODY_INSPECT_BYTES = 32 * 1024;
+
+async function readBoundedBody(res: Response, maxBytes = MAX_BODY_INSPECT_BYTES): Promise<string> {
+  if (!res.body) {
+    const text = await res.text();
+    return text.slice(0, maxBytes);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let out = "";
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - total;
+      const chunk = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      out += decoder.decode(chunk, { stream: true });
+      total += chunk.byteLength;
+      if (total >= maxBytes) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+    }
+    out += decoder.decode();
+    return out;
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 export interface HttpCheckResult {
   status: "up" | "down";
@@ -26,19 +56,45 @@ export async function performHttpCheck(monitor: MonitorRow, fetchImpl: typeof fe
   const started = Date.now();
 
   try {
+    const customHeaders = parseStoredRequestHeaders(monitor.request_headers);
     const res = await fetchImpl(validated.url.toString(), {
       method: monitor.method || "GET",
       redirect: "follow",
-      headers: { "User-Agent": "FlareWatch/0.1 (+https://github.com/flarewatch)" },
+      headers: {
+        "User-Agent": "FlareWatch/0.1 (+https://github.com/flarewatch)",
+        ...customHeaders,
+      },
       signal: controller.signal,
     });
     const latencyMs = Date.now() - started;
-    const ok = res.status === (monitor.expected_status || 200);
+    const expectedStatus = monitor.expected_status || 200;
+    if (res.status !== expectedStatus) {
+      return {
+        status: "down",
+        statusCode: res.status,
+        latencyMs,
+        error: `Expected HTTP ${expectedStatus}, got ${res.status}`,
+      };
+    }
+
+    const expectedBody = monitor.expected_body?.trim();
+    if (expectedBody) {
+      const bodyText = await readBoundedBody(res);
+      if (!bodyText.includes(expectedBody)) {
+        return {
+          status: "down",
+          statusCode: res.status,
+          latencyMs,
+          error: "Response body did not contain expected keyword",
+        };
+      }
+    }
+
     return {
-      status: ok ? "up" : "down",
+      status: "up",
       statusCode: res.status,
       latencyMs,
-      error: ok ? null : `Expected HTTP ${monitor.expected_status}, got ${res.status}`,
+      error: null,
     };
   } catch (err) {
     const latencyMs = Date.now() - started;

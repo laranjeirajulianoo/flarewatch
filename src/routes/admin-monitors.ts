@@ -2,10 +2,26 @@ import { Hono } from "hono";
 import { invalidateStatusCache } from "../cache.js";
 import { runCronCycle } from "../checker.js";
 import { parsePagination } from "../middleware/auth.js";
-import { generateToken, validateExternalUrl } from "../security.js";
+import {
+  generateToken,
+  parseStoredRequestHeaders,
+  validateExpectedBody,
+  validateExternalUrl,
+  validateRequestHeaders,
+} from "../security.js";
 import type { Env, MonitorRow } from "../types.js";
 
 export const adminMonitorRoutes = new Hono<{ Bindings: Env }>();
+
+function redactMonitorForAdmin(row: MonitorRow) {
+  const headerNames = Object.keys(parseStoredRequestHeaders(row.request_headers));
+  return {
+    ...row,
+    request_headers: null,
+    has_custom_headers: headerNames.length > 0,
+    custom_header_names: headerNames,
+  };
+}
 
 adminMonitorRoutes.get("/api/admin/monitors", async (c) => {
   const { page, limit, offset } = parsePagination(c.req.query("page"), c.req.query("limit"), 20);
@@ -37,7 +53,7 @@ adminMonitorRoutes.get("/api/admin/monitors", async (c) => {
 
   const total = Number(countRow?.total ?? 0);
   return c.json({
-    monitors: rows.results,
+    monitors: rows.results.map(redactMonitorForAdmin),
     total,
     page,
     limit,
@@ -54,10 +70,20 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
   if (!name || name.length > 100) return c.json({ error: "Name must be 1-100 characters" }, 400);
 
   let url: string | null = null;
+  let expectedBody: string | null = null;
+  let requestHeadersJson: string | null = null;
   if (type === "http") {
     const check = validateExternalUrl(String(body.url ?? ""));
     if (!check.ok) return c.json({ error: check.error }, 400);
     url = check.url.toString();
+
+    const bodyCheck = validateExpectedBody(body.expected_body);
+    if (!bodyCheck.ok) return c.json({ error: bodyCheck.error }, 400);
+    expectedBody = bodyCheck.value;
+
+    const headersCheck = validateRequestHeaders(body.request_headers);
+    if (!headersCheck.ok) return c.json({ error: headersCheck.error }, 400);
+    requestHeadersJson = headersCheck.json;
   }
 
   const expectedStatus = Math.min(Math.max(Number(body.expected_status ?? 200), 100), 599);
@@ -72,10 +98,25 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO monitors
-     (id, name, type, url, method, expected_status, timeout_ms, interval_sec, grace_sec, ping_token, check_ssl, is_public, is_paused, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'GET', ?, 8000, ?, ?, ?, ?, ?, 0, 'pending', ?, ?)`,
+     (id, name, type, url, method, expected_status, expected_body, request_headers, timeout_ms, interval_sec, grace_sec, ping_token, check_ssl, is_public, is_paused, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'GET', ?, ?, ?, 8000, ?, ?, ?, ?, ?, 0, 'pending', ?, ?)`,
   )
-    .bind(id, name, type, url, expectedStatus, intervalSec, graceSec, pingToken, checkSsl, isPublic, now, now)
+    .bind(
+      id,
+      name,
+      type,
+      url,
+      expectedStatus,
+      expectedBody,
+      requestHeadersJson,
+      intervalSec,
+      graceSec,
+      pingToken,
+      checkSsl,
+      isPublic,
+      now,
+      now,
+    )
     .run();
 
   invalidateStatusCache(c.env.DB);

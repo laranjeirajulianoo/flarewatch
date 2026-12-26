@@ -24,6 +24,8 @@ export interface MonitorRow {
   url: string | null;
   method: string;
   expected_status: number;
+  expected_body?: string | null;
+  request_headers?: string | null;
   timeout_ms: number;
   interval_sec: number;
   grace_sec: number;
