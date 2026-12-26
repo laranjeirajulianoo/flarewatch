@@ -1,6 +1,6 @@
 # Toudai (灯台) Brand & Logo Kit
 
-**Toudai** (*灯台*, Japanese for *lighthouse*) uses the **Instrument Panel** visual system defined in [DESIGN.md](../../DESIGN.md). The default lighthouse mark in [`logo-mark.svg`](./logo-mark.svg) is adapted from [Phosphor Icons](https://phosphoricons.com/) (MIT License) in Toudai's Instrument palette.
+**Toudai** (*灯台*, Japanese for *lighthouse*) uses the **Instrument Panel** visual system defined in [DESIGN.md](../../DESIGN.md). The official lighthouse beacon mark in [`logo-mark.svg`](./logo-mark.svg) is an original geometric SVG built for Toudai's Instrument palette.
 
 ## Palette Tokens (Instrument Theme)
 
@@ -20,7 +20,7 @@
 2. **Vector editor:** Import [`logo-grid-24.svg`](./logo-grid-24.svg) into **Penpot** (open-source web), **Figma** (free web), **Inkscape** (open-source desktop), or **Affinity** (free desktop).
 3. **Craft checklist (before exporting):**
    - Works in **1 solid color** (black on white) without needing color to explain the shape.
-   - Readable at **`16×16` px** (browser tab favicon) and **`22×22` px** (header).
+   - Readable at **`16×16` px** (browser tab favicon), **`18×18` px** (footer), and **`28×28`–`30×30` px** (header).
    - Built from clean geometric shapes/boolean ops; no gradients, drop shadows, or embedded rasters.
 4. **Optimize & sync:**
    - Clean the exported SVG with [SVGOMG](https://svgomg.net/).

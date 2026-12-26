@@ -1,21 +1,27 @@
 import { escapeHtml } from "../security.js";
 
-const LOGO_SVG = `<svg class="brand-logo" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-  <rect x="1" y="1" width="22" height="22" rx="5.5" fill="#171A18" stroke="#303733" stroke-width="1"/>
-  <g transform="translate(3.5 3.5) scale(0.0664)">
-  <path d="M181.61,112H74.39L80,56h96Z" fill="#F26430" fill-opacity="0.88"/>
-  <path d="M192,215.24,187.23,168H68.77L64,215.24A8,8,0,0,0,72,224H184A8,8,0,0,0,192,215.24Z" fill="#34A89A" fill-opacity="0.35"/>
-  <path d="M208,80a8,8,0,0,0-8,8v16H188.85L184,55.2A8,8,0,0,0,181.32,50L138.44,11.88l-.2-.17a16,16,0,0,0-20.48,0l-.2.17L74.68,50A8,8,0,0,0,72,55.2L67.15,104H56V88a8,8,0,0,0-16,0v24a8,8,0,0,0,8,8H65.54l-9.47,94.48A16,16,0,0,0,72,232H184a16,16,0,0,0,15.92-17.56L190.46,120H208a8,8,0,0,0,8-8V88A8,8,0,0,0,208,80ZM128,24l27,24H101ZM87.24,64h81.52l4,40H136V88a8,8,0,0,0-16,0v16H83.23ZM72,216l4-40H180l4,40Zm106.39-56H77.61l4-40h92.76Z" fill="#F2EFE9"/>
-  </g>
+const LOGO_SVG = `<svg class="brand-logo" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5.5" fill="#171A18" stroke="#2F3733" stroke-width="1"/>
+  <path d="M10.4 6.9L20.6 4.1V12.3L10.4 9.5Z" fill="#F26430" fill-opacity="0.22"/>
+  <path d="M10.4 7.5L20.6 5.6V10.8L10.4 8.9Z" fill="#F26430" fill-opacity="0.45"/>
+  <path d="M8.5 4.2L11.2 6.2H5.8L8.5 4.2Z" fill="#F2EFE9"/>
+  <rect x="6.5" y="6.8" width="4" height="2.8" rx="0.6" fill="#F26430"/>
+  <rect x="5.4" y="10.2" width="6.2" height="1.2" rx="0.6" fill="#F2EFE9"/>
+  <path d="M6.4 12H10.6L11.1 14.6H5.9L6.4 12Z" fill="#F2EFE9"/>
+  <path d="M5.7 15.7H11.3L11.8 18.4H5.2L5.7 15.7Z" fill="#F2EFE9"/>
+  <rect x="4" y="19.3" width="16" height="1.5" rx="0.75" fill="#34A89A"/>
 </svg>`;
 
-export const LOGO_SVG_SM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-  <rect x="1" y="1" width="22" height="22" rx="5.5" fill="#171A18" stroke="#303733" stroke-width="1"/>
-  <g transform="translate(3.5 3.5) scale(0.0664)">
-  <path d="M181.61,112H74.39L80,56h96Z" fill="#F26430" fill-opacity="0.88"/>
-  <path d="M192,215.24,187.23,168H68.77L64,215.24A8,8,0,0,0,72,224H184A8,8,0,0,0,192,215.24Z" fill="#34A89A" fill-opacity="0.35"/>
-  <path d="M208,80a8,8,0,0,0-8,8v16H188.85L184,55.2A8,8,0,0,0,181.32,50L138.44,11.88l-.2-.17a16,16,0,0,0-20.48,0l-.2.17L74.68,50A8,8,0,0,0,72,55.2L67.15,104H56V88a8,8,0,0,0-16,0v24a8,8,0,0,0,8,8H65.54l-9.47,94.48A16,16,0,0,0,72,232H184a16,16,0,0,0,15.92-17.56L190.46,120H208a8,8,0,0,0,8-8V88A8,8,0,0,0,208,80ZM128,24l27,24H101ZM87.24,64h81.52l4,40H136V88a8,8,0,0,0-16,0v16H83.23ZM72,216l4-40H180l4,40Zm106.39-56H77.61l4-40h92.76Z" fill="#F2EFE9"/>
-  </g>
+export const LOGO_SVG_SM = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5.5" fill="#171A18" stroke="#2F3733" stroke-width="1"/>
+  <path d="M10.4 6.9L20.6 4.1V12.3L10.4 9.5Z" fill="#F26430" fill-opacity="0.22"/>
+  <path d="M10.4 7.5L20.6 5.6V10.8L10.4 8.9Z" fill="#F26430" fill-opacity="0.45"/>
+  <path d="M8.5 4.2L11.2 6.2H5.8L8.5 4.2Z" fill="#F2EFE9"/>
+  <rect x="6.5" y="6.8" width="4" height="2.8" rx="0.6" fill="#F26430"/>
+  <rect x="5.4" y="10.2" width="6.2" height="1.2" rx="0.6" fill="#F2EFE9"/>
+  <path d="M6.4 12H10.6L11.1 14.6H5.9L6.4 12Z" fill="#F2EFE9"/>
+  <path d="M5.7 15.7H11.3L11.8 18.4H5.2L5.7 15.7Z" fill="#F2EFE9"/>
+  <rect x="4" y="19.3" width="16" height="1.5" rx="0.75" fill="#34A89A"/>
 </svg>`;
 
 export function renderBrandMark(logoUrl: string | null | undefined, alt: string): string {
@@ -26,7 +32,7 @@ export function renderBrandMark(logoUrl: string | null | undefined, alt: string)
 const FAVICON_DATA =
   "data:image/svg+xml," +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="1" y="1" width="22" height="22" rx="5.5" fill="#171A18" stroke="#303733" stroke-width="1"/><g transform="translate(3.5 3.5) scale(0.0664)"><path d="M181.61,112H74.39L80,56h96Z" fill="#F26430" fill-opacity="0.88"/><path d="M192,215.24,187.23,168H68.77L64,215.24A8,8,0,0,0,72,224H184A8,8,0,0,0,192,215.24Z" fill="#34A89A" fill-opacity="0.35"/><path d="M208,80a8,8,0,0,0-8,8v16H188.85L184,55.2A8,8,0,0,0,181.32,50L138.44,11.88l-.2-.17a16,16,0,0,0-20.48,0l-.2.17L74.68,50A8,8,0,0,0,72,55.2L67.15,104H56V88a8,8,0,0,0-16,0v24a8,8,0,0,0,8,8H65.54l-9.47,94.48A16,16,0,0,0,72,232H184a16,16,0,0,0,15.92-17.56L190.46,120H208a8,8,0,0,0,8-8V88A8,8,0,0,0,208,80ZM128,24l27,24H101ZM87.24,64h81.52l4,40H136V88a8,8,0,0,0-16,0v16H83.23ZM72,216l4-40H180l4,40Zm106.39-56H77.61l4-40h92.76Z" fill="#F2EFE9"/></g></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5.5" fill="#171A18" stroke="#2F3733" stroke-width="1"/><path d="M10.4 6.9L20.6 4.1V12.3L10.4 9.5Z" fill="#F26430" fill-opacity="0.22"/><path d="M10.4 7.5L20.6 5.6V10.8L10.4 8.9Z" fill="#F26430" fill-opacity="0.45"/><path d="M8.5 4.2L11.2 6.2H5.8L8.5 4.2Z" fill="#F2EFE9"/><rect x="6.5" y="6.8" width="4" height="2.8" rx="0.6" fill="#F26430"/><rect x="5.4" y="10.2" width="6.2" height="1.2" rx="0.6" fill="#F2EFE9"/><path d="M6.4 12H10.6L11.1 14.6H5.9L6.4 12Z" fill="#F2EFE9"/><path d="M5.7 15.7H11.3L11.8 18.4H5.2L5.7 15.7Z" fill="#F2EFE9"/><rect x="4" y="19.3" width="16" height="1.5" rx="0.75" fill="#34A89A"/></svg>',
   );
 
 export function renderFaviconLink(logoUrl?: string | null): string {

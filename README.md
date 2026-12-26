@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/logo-mark.svg" width="76" height="76" alt="Toudai logo" />
+  <img src="assets/brand/logo-mark.svg" width="88" height="88" alt="Toudai logo" />
 </p>
 
 <h1 align="center">Toudai</h1>

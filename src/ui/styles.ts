@@ -311,7 +311,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible { outline: 
   .drawer { max-width: 100%; }
   .field-row { grid-template-columns: 1fr; }
 }
-.custom-logo { height: 24px; max-width: 150px; object-fit: contain; display: block; }
+.brand-logo { display: block; flex-shrink: 0; }
+.custom-logo { height: 28px; max-width: 160px; object-fit: contain; display: block; }
 .credit-footer {
   margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--border);
   display: flex; align-items: center; justify-content: center;
