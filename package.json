@@ -1,0 +1,42 @@
+{
+  "name": "flarewatch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-VPS Cloudflare Free-Tier Uptime, Heartbeat (Dead-Man's Switch) & SSL Monitor with Web Admin UI",
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "build:themes": "node scripts/build-themes.mjs",
+    "build:node": "pnpm run build:themes && esbuild src/server-node.ts --bundle --minify --target=node22 --platform=node --format=esm --external:node:sqlite --outfile=dist/server-node.mjs",
+    "start:node": "pnpm run build:node && node dist/server-node.mjs",
+    "dev": "pnpm run build:themes && wrangler dev --local --port 8787",
+    "deploy": "pnpm run build:themes && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply flarewatch-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply flarewatch-db --remote",
+    "typecheck": "pnpm run build:themes && tsc --noEmit",
+    "lint": "biome check src tests scripts",
+    "arch:check": "depcruise src --config .dependency-cruiser.cjs",
+    "deadcode": "knip",
+    "test": "pnpm run build:themes && vitest run tests/core.test.ts",
+    "test:stress": "pnpm run build:themes && vitest run tests/stress.test.ts",
+    "ui:audit": "pnpm run build:node && node scripts/ui-audit.mjs",
+    "bench:http": "pnpm run build:node && node scripts/load-bench.mjs",
+    "verify": "pnpm run typecheck && pnpm run lint && pnpm run arch:check && pnpm run deadcode && pnpm test"
+  },
+  "dependencies": {
+    "hono": "^4.7.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@biomejs/biome": "^2.6.12",
+    "@cloudflare/workers-types": "^4.20250401.0",
+    "autocannon": "^9.0.0",
+    "dependency-cruiser": "^18.9.1",
+    "esbuild": "^0.28.2",
+    "knip": "^6.58.0",
+    "playwright": "^1.66.1",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0",
+    "wrangler": "^4.6.0"
+  }
+}

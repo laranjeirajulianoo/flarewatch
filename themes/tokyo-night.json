@@ -1,0 +1,21 @@
+{
+  "id": "tokyo-night",
+  "name": "Tokyo Night",
+  "description": "Midnight indigo with crisp cyan & amber accents",
+  "mode": "dark",
+  "swatches": ["#1a1b26", "#24283b", "#7aa2f7", "#73daca"],
+  "dark": {
+    "bg": "#1a1b26",
+    "surface": "#1f2335",
+    "surface_subtle": "#292e42",
+    "border": "#343b58",
+    "text": "#c0caf5",
+    "text_secondary": "#8c96be",
+    "accent": "#7aa2f7",
+    "teal": "#73daca",
+    "up": "#9ece6a",
+    "down": "#f7768e",
+    "warn": "#e0af68",
+    "radius": "8px"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "id": "catppuccin",
+  "name": "Catppuccin Mocha",
+  "description": "Soothing pastel-on-mocha palette",
+  "mode": "dark",
+  "swatches": ["#1e1e2e", "#313244", "#fab387", "#94e2d5"],
+  "dark": {
+    "bg": "#1e1e2e",
+    "surface": "#252538",
+    "surface_subtle": "#313244",
+    "border": "#45475a",
+    "text": "#cdd6f4",
+    "text_secondary": "#a6adc8",
+    "accent": "#fab387",
+    "teal": "#94e2d5",
+    "up": "#a6e3a1",
+    "down": "#f38ba8",
+    "warn": "#f9e2af",
+    "radius": "10px"
+  }
+}

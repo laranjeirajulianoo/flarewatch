@@ -1,0 +1,306 @@
+import { escapeHtml } from "../security.js";
+import { THEME_PRESETS } from "../theme.js";
+import { renderAdminScript } from "./admin-script.js";
+import { FAVICON_DATA, ICONS, renderBrandMark, THEME_SCRIPT, type ThemeStylePayload } from "./shared.js";
+import { DESIGN_CSS } from "./styles.js";
+
+export function renderAdminPage(
+  siteTitle: string,
+  isAuthed: boolean,
+  theme?: ThemeStylePayload,
+  logoUrl?: string | null,
+): string {
+  const safeTitle = escapeHtml(siteTitle);
+  const themeTag = theme?.css ? `<style id="theme-override">${theme.css}</style>` : "";
+  if (!isAuthed) {
+    return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sign in • ${safeTitle}</title>
+  <link rel="icon" type="image/svg+xml" href="${FAVICON_DATA}" />
+  <script>${THEME_SCRIPT}</script>
+  <style>${DESIGN_CSS}</style>
+  ${themeTag}
+</head>
+<body>
+  <main class="auth-wrap">
+    <div class="auth-card">
+      <div class="brand" style="margin-bottom:18px">${renderBrandMark(logoUrl, siteTitle)}<span>${safeTitle}</span></div>
+      <h1 style="font-size:16px;margin:0 0 6px">Admin sign in</h1>
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 16px">Enter your <code class="mono">ADMIN_TOKEN</code> to manage monitors and alerts.</p>
+      <form id="loginForm">
+        <div class="field"><input id="tokenInput" type="password" placeholder="ADMIN_TOKEN" required autofocus /></div>
+        <button class="btn btn-primary" style="width:100%" type="submit">Continue</button>
+        <div id="loginErr" role="alert" style="color:var(--down);font-size:12.5px;margin-top:8px"></div>
+      </form>
+      <div style="margin-top:16px;text-align:center"><a href="/" style="font-size:12.5px;color:var(--text-muted);text-decoration:none">← Status page</a></div>
+    </div>
+  </main>
+  <script>
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('loginErr');
+      errEl.textContent = '';
+      const res = await fetch('/api/admin/login', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ token: document.getElementById('tokenInput').value })
+      });
+      if (res.ok) { location.reload(); return; }
+      const data = await res.json().catch(() => ({}));
+      errEl.textContent = data.error || 'Invalid admin token.';
+    });
+  </script>
+</body>
+</html>`;
+  }
+
+  const copyIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>`;
+  const pauseIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`;
+  const playIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>`;
+  const trashIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+
+  const builtInThemeMeta = Object.values(THEME_PRESETS).map((p) => ({
+    id: p.id,
+    name: p.name,
+    mode: p.mode,
+    swatches: p.swatches,
+    imported: false,
+  }));
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Admin • ${safeTitle}</title>
+  <link rel="icon" type="image/svg+xml" href="${FAVICON_DATA}" />
+  <script>${THEME_SCRIPT}</script>
+  <style>${DESIGN_CSS}</style>
+  ${themeTag}
+</head>
+<body>
+  <div class="admin-layout">
+    <aside class="sidebar">
+      <div>
+        <div class="side-brand">${renderBrandMark(logoUrl, siteTitle)}<span>${safeTitle}</span></div>
+        <nav class="side-nav">
+          <button class="side-item active" data-section="monitors" onclick="switchSection('monitors')">
+            <span class="side-item-l">${ICONS.activity}<span>Monitors</span></span>
+            <span id="navMonitorCount" class="side-count num">0</span>
+          </button>
+          <button class="side-item" data-section="incidents" onclick="switchSection('incidents')">
+            <span class="side-item-l">${ICONS.alert}<span>Incidents</span></span>
+            <span id="navIncidentCount" class="side-count num">0</span>
+          </button>
+          <button class="side-item" data-section="alerts" onclick="switchSection('alerts')">
+            <span class="side-item-l">${ICONS.bell}<span>Alerts</span></span>
+          </button>
+          <button class="side-item" data-section="appearance" onclick="switchSection('appearance')">
+            <span class="side-item-l">${ICONS.palette}<span>Appearance</span></span>
+          </button>
+        </nav>
+      </div>
+      <div class="side-foot">
+        <a class="btn-icon ghost" href="/" target="_blank" rel="noopener" title="Public status page" aria-label="Public status page">${ICONS.external}</a>
+        ${
+          !theme?.forcedMode
+            ? `<button class="btn-icon ghost theme-btn" type="button" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
+          <span class="ic-sun">${ICONS.sun}</span>
+          <span class="ic-moon">${ICONS.moon}</span>
+        </button>`
+            : ""
+        }
+        <button class="btn-icon ghost" type="button" id="logoutBtn" title="Sign out" aria-label="Sign out">${ICONS.logout}</button>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <section id="sec-monitors">
+        <div class="page-head">
+          <h1>Monitors</h1>
+          <div style="display:flex;gap:8px">
+            <button id="runNowBtn" class="btn-icon" type="button" title="Run check cycle now" aria-label="Run check cycle now">${ICONS.refresh}</button>
+            <button class="btn btn-primary" type="button" onclick="openDrawer()">${ICONS.plus}<span>New monitor</span></button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="seg-tabs">
+            <button class="seg-tab active" data-filter="all" onclick="setFilter('all')">All</button>
+            <button class="seg-tab" data-filter="http" onclick="setFilter('http')">HTTP</button>
+            <button class="seg-tab" data-filter="heartbeat" onclick="setFilter('heartbeat')">Heartbeat</button>
+            <button class="seg-tab" data-filter="down" onclick="setFilter('down')">Down</button>
+          </div>
+          <input id="searchInput" type="search" placeholder="Filter monitors..." style="max-width:240px" oninput="onSearchInput()" />
+        </div>
+        <div class="panel">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Monitor</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Cadence</th>
+                <th style="text-align:right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="monitorsBody">
+              <tr><td colspan="5" style="color:var(--text-muted)">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="monitorsPager" class="pager hidden"></div>
+      </section>
+
+      <section id="sec-incidents" class="hidden">
+        <div class="page-head"><h1>Incidents</h1></div>
+        <div id="adminIncidents" class="panel">
+          <div style="padding:18px;color:var(--text-muted)">Loading...</div>
+        </div>
+        <div id="incidentsPager" class="pager hidden"></div>
+      </section>
+
+      <section id="sec-alerts" class="hidden">
+        <div class="page-head">
+          <h1>Alerts</h1>
+          <button class="btn btn-primary" type="button" onclick="toggleAddAlert()">${ICONS.plus}<span>Add channel</span></button>
+        </div>
+
+        <div id="addAlertCard" class="settings-card hidden" style="margin-bottom:16px;max-width:640px">
+          <h2>New alert channel</h2>
+          <p>Add as many webhooks as you need. Alerts fire only on state transitions (UP ↔ DOWN) and SSL expiry warnings.</p>
+          <form id="addAlertForm">
+            <div class="field-row">
+              <div class="field">
+                <label for="alertName">Label</label>
+                <input id="alertName" name="name" placeholder="Ops Discord / Pager Slack" maxlength="60" required />
+              </div>
+              <div class="field">
+                <label for="alertType">Provider</label>
+                <select id="alertType" name="type">
+                  <option value="discord">Discord Webhook</option>
+                  <option value="slack">Slack Incoming Webhook</option>
+                  <option value="generic">Generic JSON (ntfy / Apprise / Custom)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="alertUrl">Webhook URL</label>
+              <input id="alertUrl" name="url" placeholder="https://discord.com/api/webhooks/..." required />
+            </div>
+            <div style="display:flex;gap:8px;margin-top:14px">
+              <button class="btn btn-primary" type="submit">Save channel</button>
+              <button class="btn" type="button" onclick="toggleAddAlert(false)">Cancel</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Channel</th>
+                <th>Provider</th>
+                <th>Status</th>
+                <th style="text-align:right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="alertsBody">
+              <tr><td colspan="4" style="color:var(--text-muted)">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="sec-appearance" class="hidden">
+        <div class="page-head"><h1>Appearance</h1></div>
+
+        <div class="settings-card" style="margin-bottom:18px;max-width:640px">
+          <h2>Brand & Logo</h2>
+          <p>Customize the status page name and company logo. Leave logo URL blank to use the default FlareWatch mark. A discreet <em>Powered by FlareWatch</em> credit remains in the footer.</p>
+          <form id="brandForm">
+            <div class="field">
+              <label for="siteTitleInput">Status Page Name</label>
+              <input id="siteTitleInput" placeholder="Acme Status" maxlength="60" />
+            </div>
+            <div class="field">
+              <label for="brandLogoInput">Company Logo URL (PNG, SVG, or WebP)</label>
+              <input id="brandLogoInput" placeholder="https://example.com/logo.svg" />
+            </div>
+            <button class="btn btn-primary" type="submit">Save brand</button>
+          </form>
+        </div>
+
+        <div class="settings-card" style="max-width:640px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+            <h2 style="margin:0">Theme</h2>
+            <label class="btn" style="padding:5px 10px;font-size:12px;cursor:pointer">
+              ${ICONS.plus}<span>Import .json</span>
+              <input type="file" id="themeFileInput" accept=".json,application/json" style="display:none" />
+            </label>
+          </div>
+          <p>Pick a bundled preset from <code class="mono">themes/*.json</code> or import your own validated JSON theme. Invalid themes are rejected safely without breaking the UI.</p>
+          <div class="theme-select-row">
+            <select id="themeSelect" aria-label="Select theme"></select>
+            <div id="themeSwatches" class="swatches"></div>
+            <button type="button" id="deleteThemeBtn" class="btn-icon danger hidden" title="Remove imported theme" aria-label="Remove imported theme">${trashIcon}</button>
+          </div>
+          <div id="customThemeWrap" class="hidden" style="margin-bottom:14px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+              <label for="customThemeJson" style="font-size:12.5px;color:var(--text-secondary)">Paste Theme JSON</label>
+              <button type="button" class="btn" style="padding:3px 8px;font-size:11.5px" onclick="loadThemeTemplate()">Load template</button>
+            </div>
+            <textarea id="customThemeJson" class="code-area" spellcheck="false" placeholder='{"name":"My Brand","mode":"adaptive","light":{...},"dark":{...}}'></textarea>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button type="button" class="btn btn-primary" id="importThemeBtn">Save to theme library</button>
+              <button type="button" class="btn" onclick="document.getElementById('customThemeWrap').classList.add('hidden')">Cancel</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary" id="saveThemeBtn">Apply theme</button>
+            <button type="button" class="btn" onclick="document.getElementById('customThemeWrap').classList.toggle('hidden')">Paste JSON</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- SLIDE-OVER DRAWER -->
+  <div id="drawerBackdrop" class="drawer-backdrop" onclick="if(event.target===this)closeDrawer()">
+    <div class="drawer" role="dialog" aria-modal="true" aria-label="New monitor">
+      <div class="drawer-head">
+        <h2>New monitor</h2>
+        <button class="btn-icon ghost" type="button" onclick="closeDrawer()" aria-label="Close">${ICONS.close}</button>
+      </div>
+      <form id="addForm">
+        <div class="field"><label>Name</label><input name="name" placeholder="Blog / API / Kuma VPS" required /></div>
+        <div class="field">
+          <label>Monitor type</label>
+          <select name="type" id="typeSelect" onchange="syncType()">
+            <option value="http">HTTP / HTTPS (+ SSL expiry)</option>
+            <option value="heartbeat">Heartbeat (Dead-Man's Switch)</option>
+          </select>
+        </div>
+        <div class="field" id="urlWrap"><label>Target URL</label><input name="url" placeholder="https://example.com" /></div>
+        <div class="field-row">
+          <div class="field" id="statusWrap"><label>Expected status</label><input name="expected_status" type="number" value="200" /></div>
+          <div class="field"><label>Interval (sec)</label><input name="interval_sec" type="number" value="60" min="30" /></div>
+          <div class="field hidden" id="graceWrap"><label>Grace period (sec)</label><input name="grace_sec" type="number" value="60" min="0" /></div>
+        </div>
+        <label class="check-line"><input type="checkbox" name="is_public" checked /> Show on public status page</label>
+        <label class="check-line" id="sslWrap"><input type="checkbox" name="check_ssl" checked /> Alert when SSL expires in ≤ 14 days</label>
+        <div style="display:flex;gap:8px;margin-top:18px">
+          <button class="btn btn-primary" type="submit" style="flex:1">Create monitor</button>
+          <button class="btn" type="button" onclick="closeDrawer()">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>${renderAdminScript({ copyIcon, pauseIcon, playIcon, trashIcon }, builtInThemeMeta)}</script>
+</body>
+</html>`;
+}

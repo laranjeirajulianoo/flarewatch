@@ -1,0 +1,263 @@
+import { Hono } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import {
+  clearStatusInflight,
+  getCachedStatus,
+  getStatusInflight,
+  invalidateStatusCache,
+  setCachedStatus,
+  setStatusInflight,
+} from "../cache.js";
+import { recordHeartbeatPing } from "../checker.js";
+import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "../login-limit.js";
+import { COOKIE_NAME, isAdminAuthorized } from "../middleware/auth.js";
+import { timingSafeEqualStr, validateExternalUrl } from "../security.js";
+import { createSession, SESSION_TTL_SEC } from "../session.js";
+import { buildThemeOverrideCss } from "../theme.js";
+import type { CheckLogRow, Env, MonitorRow } from "../types.js";
+import { renderAdminPage } from "../ui/admin-page.js";
+import { renderStatusPage } from "../ui/status-page.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function getClientIpKey(header: (name: string) => string | undefined): string {
+  const cfIp = header("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp.slice(0, 128);
+  const xff = header("x-forwarded-for")?.split(",")[0]?.trim();
+  if (xff) return xff.slice(0, 128);
+  const realIp = header("x-real-ip")?.trim();
+  if (realIp) return realIp.slice(0, 128);
+  return "unknown";
+}
+
+async function loadBranding(env: Env): Promise<{
+  siteTitle: string;
+  logoUrl: string | null;
+  theme: { css: string; forcedMode: "light" | "dark" | null };
+}> {
+  const defaultTitle = env.SITE_TITLE || "FlareWatch";
+  try {
+    const { results } = await env.DB.prepare(
+      "SELECT key, value FROM settings WHERE key IN ('theme_preset', 'custom_theme_json', 'site_title', 'brand_logo_url')",
+    ).all<{ key: string; value: string }>();
+    const map: Record<string, string> = {};
+    for (const r of results) map[r.key] = r.value;
+
+    const siteTitle = map.site_title?.trim() || defaultTitle;
+    const rawLogo = map.brand_logo_url?.trim() || "";
+    const logoCheck = rawLogo ? validateExternalUrl(rawLogo) : null;
+    const logoUrl = logoCheck?.ok ? logoCheck.url.toString() : null;
+
+    const presetId = map.theme_preset || "instrument";
+    let theme: { css: string; forcedMode: "light" | "dark" | null };
+    if (presetId.startsWith("d1:")) {
+      const customId = presetId.slice(3);
+      const row = await env.DB.prepare("SELECT theme_json FROM custom_themes WHERE id = ?")
+        .bind(customId)
+        .first<{ theme_json: string }>();
+      theme = row?.theme_json
+        ? buildThemeOverrideCss(null, row.theme_json)
+        : buildThemeOverrideCss("instrument", null);
+    } else {
+      theme = buildThemeOverrideCss(presetId, presetId === "custom" ? map.custom_theme_json || null : null);
+    }
+
+    return { siteTitle, logoUrl, theme };
+  } catch {
+    return { siteTitle: defaultTitle, logoUrl: null, theme: buildThemeOverrideCss("instrument", null) };
+  }
+}
+
+export const publicRoutes = new Hono<{ Bindings: Env }>();
+
+publicRoutes.get("/", async (c) => {
+  const brand = await loadBranding(c.env);
+  return c.html(renderStatusPage(brand.siteTitle, brand.theme, brand.logoUrl));
+});
+
+publicRoutes.get("/admin", async (c) => {
+  const authed = await isAdminAuthorized(c, getCookie(c, COOKIE_NAME));
+  const brand = await loadBranding(c.env);
+  return c.html(renderAdminPage(brand.siteTitle, authed, brand.theme, brand.logoUrl));
+});
+
+publicRoutes.get("/api/status", async (c) => {
+  const now = Date.now();
+  const cached = getCachedStatus(c.env.DB, now);
+  if (cached) {
+    return new Response(cached, {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=15, stale-while-revalidate=30",
+        "X-Cache": "HIT",
+      },
+    });
+  }
+
+  let pending = getStatusInflight(c.env.DB);
+  if (!pending) {
+    pending = (async () => {
+      const [monitorsRes, logsRes, incidentsRes] = await Promise.all([
+        c.env.DB.prepare(
+          "SELECT * FROM monitors WHERE is_public = 1 AND is_paused = 0 ORDER BY created_at ASC",
+        ).all<MonitorRow>(),
+        c.env.DB.prepare(
+          `SELECT monitor_id, status, latency_ms, checked_at FROM (
+             SELECT l.monitor_id, l.status, l.latency_ms, l.checked_at,
+                    ROW_NUMBER() OVER (PARTITION BY l.monitor_id ORDER BY l.checked_at DESC) AS rn
+             FROM check_logs l
+             JOIN monitors m ON m.id = l.monitor_id
+             WHERE m.is_public = 1 AND m.is_paused = 0
+           ) WHERE rn <= 45
+           ORDER BY checked_at ASC`,
+        ).all<Pick<CheckLogRow, "monitor_id" | "status" | "latency_ms" | "checked_at">>(),
+        c.env.DB.prepare(
+          `SELECT i.id, i.kind, i.started_at, i.resolved_at, i.reason, m.name AS monitor_name
+           FROM incidents i
+           JOIN monitors m ON m.id = i.monitor_id
+           WHERE m.is_public = 1
+           ORDER BY i.started_at DESC
+           LIMIT 15`,
+        ).all(),
+      ]);
+
+      const logsByMonitor = new Map<string, Array<Pick<CheckLogRow, "status" | "latency_ms" | "checked_at">>>();
+      for (const row of logsRes.results) {
+        let arr = logsByMonitor.get(row.monitor_id);
+        if (!arr) {
+          arr = [];
+          logsByMonitor.set(row.monitor_id, arr);
+        }
+        arr.push({ status: row.status, latency_ms: row.latency_ms, checked_at: row.checked_at });
+      }
+
+      const enriched = monitorsRes.results.map((m) => {
+        const history = logsByMonitor.get(m.id) || [];
+        const upCount = history.filter((l) => l.status === "up").length;
+        const uptime_pct = history.length ? Number(((upCount / history.length) * 100).toFixed(2)) : null;
+        const latencies = history
+          .map((l) => l.latency_ms)
+          .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+          .sort((a, b) => a - b);
+        const avg_latency_ms = latencies.length
+          ? Math.round(latencies.reduce((acc, v) => acc + v, 0) / latencies.length)
+          : null;
+        const p95_latency_ms = latencies.length
+          ? latencies[Math.min(latencies.length - 1, Math.ceil(latencies.length * 0.95) - 1)]
+          : null;
+        const ssl_days_left = m.ssl_expires_at != null ? Math.floor((m.ssl_expires_at - now) / DAY_MS) : null;
+
+        return {
+          id: m.id,
+          name: m.name,
+          type: m.type,
+          status: m.status,
+          interval_sec: m.interval_sec,
+          grace_sec: m.grace_sec,
+          last_checked_at: m.last_checked_at,
+          last_latency_ms: m.last_latency_ms,
+          avg_latency_ms,
+          p95_latency_ms,
+          last_error: m.last_error,
+          ssl_days_left,
+          uptime_pct,
+          history,
+        };
+      });
+
+      const overall =
+        enriched.length === 0
+          ? "pending"
+          : enriched.some((m) => m.status === "down")
+            ? "down"
+            : enriched.some((m) => m.status === "up")
+              ? "up"
+              : "pending";
+
+      const uptimes = enriched.map((m) => m.uptime_pct).filter((v): v is number => v !== null);
+      const avgUptimePct = uptimes.length
+        ? Number((uptimes.reduce((a, b) => a + b, 0) / uptimes.length).toFixed(2))
+        : null;
+      const httpAvgs = enriched.map((m) => m.avg_latency_ms).filter((v): v is number => v !== null);
+      const overallAvgLatencyMs = httpAvgs.length
+        ? Math.round(httpAvgs.reduce((a, b) => a + b, 0) / httpAvgs.length)
+        : null;
+      const sslDays = enriched.map((m) => m.ssl_days_left).filter((v): v is number => v !== null);
+      const nearestSslDays = sslDays.length ? Math.min(...sslDays) : null;
+
+      const summary = {
+        total: enriched.length,
+        up: enriched.filter((m) => m.status === "up").length,
+        down: enriched.filter((m) => m.status === "down").length,
+        avg_uptime_pct: avgUptimePct,
+        avg_latency_ms: overallAvgLatencyMs,
+        nearest_ssl_days: nearestSslDays,
+      };
+
+      const body = JSON.stringify({
+        overall,
+        summary,
+        generatedAt: now,
+        monitors: enriched,
+        incidents: incidentsRes.results,
+      });
+      setCachedStatus(c.env.DB, body);
+      return body;
+    })().finally(() => {
+      clearStatusInflight(c.env.DB);
+    });
+    setStatusInflight(c.env.DB, pending);
+  }
+
+  const body = await pending;
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=15, stale-while-revalidate=30",
+      "X-Cache": "MISS",
+    },
+  });
+});
+
+publicRoutes.all("/api/ping/:token", async (c) => {
+  const token = c.req.param("token");
+  const mon = await recordHeartbeatPing(c.env, token);
+  if (!mon) return c.json({ ok: false, error: "Unknown ping token" }, 404);
+  if (mon.status !== "up") invalidateStatusCache(c.env.DB);
+  return c.json({ ok: true, monitor: mon.name, status: "up" });
+});
+
+publicRoutes.post("/api/admin/login", async (c) => {
+  const body = await c.req.json<{ token?: string }>().catch(() => ({ token: "" }));
+  const expected = c.env.ADMIN_TOKEN?.trim();
+  if (!expected) {
+    return c.json({ error: "ADMIN_TOKEN secret is not configured on the Worker." }, 503);
+  }
+  const clientKey = getClientIpKey((name) => c.req.header(name));
+  const limit = await checkLoginLimit(c.env.DB, clientKey);
+  if (limit.blocked) {
+    c.header("Retry-After", String(limit.retryAfterSec));
+    const mins = Math.max(1, Math.ceil(limit.retryAfterSec / 60));
+    return c.json({ error: `Too many failed attempts. Try again in ${mins}m.` }, 429);
+  }
+  if (!body.token || !timingSafeEqualStr(body.token.trim(), expected)) {
+    await recordLoginFailure(c.env.DB, clientKey);
+    return c.json({ error: "Invalid credentials" }, 401);
+  }
+  await clearLoginFailures(c.env.DB, clientKey);
+  const sessionCookie = await createSession(expected);
+  const isHttps = c.req.url.startsWith("https://");
+  setCookie(c, COOKIE_NAME, sessionCookie, {
+    httpOnly: true,
+    sameSite: "Strict",
+    secure: isHttps,
+    path: "/",
+    maxAge: SESSION_TTL_SEC,
+  });
+  return c.json({ ok: true });
+});
+
+publicRoutes.post("/api/admin/logout", (c) => {
+  deleteCookie(c, COOKIE_NAME, { path: "/" });
+  return c.json({ ok: true });
+});

@@ -1,0 +1,258 @@
+import { describe, expect, it } from "vitest";
+import { isHeartbeatExpired, lookupSslExpiryMs, performHttpCheck } from "../src/checker.js";
+import { escapeHtml, timingSafeEqualStr, validateExternalUrl } from "../src/security.js";
+import type { MonitorRow } from "../src/types.js";
+
+function makeMonitor(overrides: Partial<MonitorRow> = {}): MonitorRow {
+  const now = 1_700_000_000_000;
+  return {
+    id: "m1",
+    name: "Test Monitor",
+    type: "http",
+    url: "https://example.com",
+    method: "GET",
+    expected_status: 200,
+    timeout_ms: 5000,
+    interval_sec: 60,
+    grace_sec: 60,
+    ping_token: null,
+    check_ssl: 1,
+    ssl_expires_at: null,
+    ssl_last_checked_at: null,
+    ssl_alerted: 0,
+    is_public: 1,
+    is_paused: 0,
+    status: "pending",
+    last_checked_at: null,
+    last_ping_at: null,
+    last_latency_ms: null,
+    last_error: null,
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}
+
+describe("security utilities", () => {
+  it("allows valid public HTTP/HTTPS URLs", () => {
+    expect(validateExternalUrl("https://laranjeira.dev/pt/").ok).toBe(true);
+    expect(validateExternalUrl("http://example.com:8080/health").ok).toBe(true);
+  });
+
+  it("blocks SSRF targets (loopback, RFC1918, cloud metadata, non-HTTP schemes)", () => {
+    const blocked = [
+      "http://localhost:8787",
+      "http://127.0.0.1/admin",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://10.0.0.5/",
+      "http://192.168.1.1/",
+      "http://172.16.0.1/",
+      "http://[::1]/",
+      "http://metadata.google.internal/",
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+    ];
+    for (const u of blocked) {
+      expect(validateExternalUrl(u).ok, `Expected ${u} to be blocked`).toBe(false);
+    }
+  });
+
+  it("compares tokens in constant time and escapes HTML", () => {
+    expect(timingSafeEqualStr("secret-123", "secret-123")).toBe(true);
+    expect(timingSafeEqualStr("secret-123", "secret-124")).toBe(false);
+    expect(timingSafeEqualStr("short", "much-longer")).toBe(false);
+    expect(escapeHtml('<script>alert("x")</script>')).toBe("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
+  });
+});
+
+describe("checker engine", () => {
+  it("marks HTTP monitor UP on expected status and DOWN on mismatch", async () => {
+    const m = makeMonitor();
+    const upRes = await performHttpCheck(m, async () => new Response("ok", { status: 200 }));
+    expect(upRes.status).toBe("up");
+    expect(upRes.statusCode).toBe(200);
+    expect(upRes.error).toBeNull();
+
+    const downRes = await performHttpCheck(m, async () => new Response("err", { status: 503 }));
+    expect(downRes.status).toBe("down");
+    expect(downRes.statusCode).toBe(503);
+    expect(downRes.error).toContain("Expected HTTP 200, got 503");
+  });
+
+  it("evaluates Heartbeat (Dead-Man's Switch) expiration accurately", () => {
+    const base = 1_700_000_000_000;
+    const hb = makeMonitor({
+      type: "heartbeat",
+      url: null,
+      interval_sec: 60,
+      grace_sec: 30,
+      last_ping_at: base,
+    });
+    expect(isHeartbeatExpired(hb, base + 89_000)).toBe(false);
+    expect(isHeartbeatExpired(hb, base + 91_000)).toBe(true);
+  });
+
+  it("parses SSL expiry from crt.sh JSON and falls back cleanly on error", async () => {
+    const futureIso = new Date(Date.now() + 45 * 86400_000).toISOString();
+    const okFetch: typeof fetch = async () =>
+      new Response(JSON.stringify([{ not_after: futureIso }]), { status: 200 });
+    const exp = await lookupSslExpiryMs("example.com", okFetch);
+    expect(exp).not.toBeNull();
+    expect(exp!).toBeGreaterThan(Date.now());
+
+    const failFetch: typeof fetch = async () => new Response("rate limited", { status: 429 });
+    expect(await lookupSslExpiryMs("example.com", failFetch)).toBeNull();
+  });
+});
+
+import { buildThemeOverrideCss, validateCustomThemeJson } from "../src/theme.js";
+
+describe("theme engine", () => {
+  it("validates well-formed custom JSON themes and generates CSS vars", () => {
+    const valid = JSON.stringify({
+      name: "Acme",
+      mode: "dark",
+      dark: {
+        bg: "#101211",
+        surface: "#171a18",
+        surface_subtle: "#1f2421",
+        border: "#2a302c",
+        text: "#f2efe9",
+        text_secondary: "#a6a298",
+        accent: "#f26430",
+        teal: "#2a8c7e",
+        up: "#34d399",
+        down: "#f87171",
+        warn: "#fbbf24",
+        radius: "10px",
+      },
+    });
+    const res = validateCustomThemeJson(valid);
+    expect(res.ok).toBe(true);
+    const built = buildThemeOverrideCss("custom", valid);
+    expect(built.css).toContain("--accent:#f26430;");
+    expect(built.forcedMode).toBe("dark");
+  });
+
+  it("blocks CSS injection payloads inside custom theme tokens", () => {
+    const malicious = JSON.stringify({
+      mode: "dark",
+      dark: {
+        bg: "#101211; } body { background: url(https://evil.test); } :root { --x: #000",
+        surface: "#171a18",
+        surface_subtle: "#1f2421",
+        border: "#2a302c",
+        text: "#f2efe9",
+        text_secondary: "#a6a298",
+        accent: "#f26430",
+        teal: "#2a8c7e",
+        up: "#34d399",
+        down: "#f87171",
+        warn: "#fbbf24",
+      },
+    });
+    const res = validateCustomThemeJson(malicious);
+    expect(res.ok).toBe(false);
+  });
+
+  it("falls back safely to Instrument on corrupt JSON or unknown preset ID", () => {
+    const corrupt = buildThemeOverrideCss("custom", "{not valid json");
+    expect(corrupt.fellBack).toBe(true);
+    expect(corrupt.css).toContain("--accent:#c2410c;");
+
+    const unknown = buildThemeOverrideCss("does-not-exist", null);
+    expect(unknown.fellBack).toBe(true);
+    expect(unknown.css).toContain("--accent:#c2410c;");
+  });
+});
+
+import { buildChannelPayload } from "../src/alerts.js";
+import { parsePagination } from "../src/index.js";
+
+describe("alerts & pagination", () => {
+  it("formats payloads cleanly for discord, slack, and generic webhooks", () => {
+    const payload = {
+      event: "down" as const,
+      monitorName: "API Gateway",
+      monitorType: "http" as const,
+      target: "https://api.example.com",
+      reason: "HTTP 503",
+      timestampMs: 1_766_707_200_000,
+    };
+
+    const discord = buildChannelPayload("discord", payload) as { embeds: Array<{ title: string; color: number }> };
+    expect(discord.embeds[0].title).toBe("[DOWN] API Gateway");
+    expect(discord.embeds[0].color).toBe(0xc82829);
+
+    const slack = buildChannelPayload("slack", payload) as { text: string; attachments: Array<{ color: string }> };
+    expect(slack.text).toBe("[DOWN] API Gateway");
+    expect(slack.attachments[0].color).toBe("#c82829");
+
+    const generic = buildChannelPayload("generic", payload) as { source: string; event: string };
+    expect(generic.source).toBe("flarewatch");
+    expect(generic.event).toBe("down");
+  });
+
+  it("clamps pagination parameters safely against invalid or oversized values", () => {
+    expect(parsePagination("2", "25")).toEqual({ page: 2, limit: 25, offset: 25 });
+    expect(parsePagination("-5", "999")).toEqual({ page: 1, limit: 100, offset: 0 });
+    expect(parsePagination("abc", "0", 15)).toEqual({ page: 1, limit: 15, offset: 0 });
+    expect(parsePagination(undefined, undefined, 20)).toEqual({ page: 1, limit: 20, offset: 0 });
+  });
+});
+
+import { resolve } from "node:path";
+import { createSqliteD1 } from "../src/adapters/sqlite-d1.js";
+import {
+  checkLoginLimit,
+  clearLoginFailures,
+  MAX_FAILURES,
+  recordLoginFailure,
+  WINDOW_SEC,
+} from "../src/login-limit.js";
+import { createSession, verifySession } from "../src/session.js";
+
+describe("admin session & login rate limit", () => {
+  it("signs, verifies, expires, and rejects tampered or raw-token cookies", async () => {
+    const secret = "super-secret-admin-token-48chars-minimum";
+    const now = 1_766_707_200_000;
+    const cookie = await createSession(secret, now, 3600);
+
+    expect(cookie).not.toContain(secret);
+    expect(await verifySession(secret, cookie, now + 1000)).toBe(true);
+    expect(await verifySession(secret, cookie, now + 3601 * 1000)).toBe(false);
+    expect(await verifySession("rotated-secret", cookie, now + 1000)).toBe(false);
+    expect(await verifySession(secret, secret, now + 1000)).toBe(false);
+    expect(await verifySession(secret, `${cookie}0`, now + 1000)).toBe(false);
+  });
+
+  it("blocks after MAX_FAILURES, resets after WINDOW_SEC, and clears on success", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    try {
+      const ip = "203.0.113.42";
+      const t0 = 1_766_707_200;
+
+      expect((await checkLoginLimit(db, ip, t0)).blocked).toBe(false);
+      for (let i = 0; i < MAX_FAILURES; i++) {
+        await recordLoginFailure(db, ip, t0 + i);
+      }
+
+      const blocked = await checkLoginLimit(db, ip, t0 + 10);
+      expect(blocked.blocked).toBe(true);
+      expect(blocked.retryAfterSec).toBeGreaterThan(0);
+
+      // Different IP is unaffected
+      expect((await checkLoginLimit(db, "198.51.100.7", t0 + 10)).blocked).toBe(false);
+
+      // Window expiry unblocks automatically
+      expect((await checkLoginLimit(db, ip, t0 + WINDOW_SEC + 1)).blocked).toBe(false);
+
+      // Clearing failures unblocks immediately
+      await clearLoginFailures(db, ip);
+      expect((await checkLoginLimit(db, ip, t0 + 10)).blocked).toBe(false);
+    } finally {
+      close();
+    }
+  });
+});
+

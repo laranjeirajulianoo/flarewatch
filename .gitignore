@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+dist/
+*.log
+themes/*.local.json
+src/generated-themes.ts
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

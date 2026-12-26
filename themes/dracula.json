@@ -1,0 +1,21 @@
+{
+  "id": "dracula",
+  "name": "Dracula",
+  "description": "Classic dark graphite with high-contrast Dracula tokens",
+  "mode": "dark",
+  "swatches": ["#282a36", "#343746", "#bd93f9", "#50fa7b"],
+  "dark": {
+    "bg": "#282a36",
+    "surface": "#2f3241",
+    "surface_subtle": "#3a3e52",
+    "border": "#44475a",
+    "text": "#f8f8f2",
+    "text_secondary": "#b6b8cc",
+    "accent": "#bd93f9",
+    "teal": "#8be9fd",
+    "up": "#50fa7b",
+    "down": "#ff5555",
+    "warn": "#ffb86c",
+    "radius": "8px"
+  }
+}

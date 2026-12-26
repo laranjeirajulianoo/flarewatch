@@ -1,0 +1,84 @@
+export interface Env {
+  DB: D1Database;
+  ADMIN_TOKEN?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  GENERIC_WEBHOOK_URL?: string;
+  SITE_TITLE?: string;
+  MAX_CHECKS_PER_CRON?: string;
+  SSL_WARN_DAYS?: string;
+  HISTORY_RETENTION_DAYS?: string;
+}
+
+type MonitorType = "http" | "heartbeat";
+type MonitorStatus = "pending" | "up" | "down";
+
+export interface MonitorRow {
+  id: string;
+  name: string;
+  type: MonitorType;
+  url: string | null;
+  method: string;
+  expected_status: number;
+  timeout_ms: number;
+  interval_sec: number;
+  grace_sec: number;
+  ping_token: string | null;
+  check_ssl: number;
+  ssl_expires_at: number | null;
+  ssl_last_checked_at: number | null;
+  ssl_alerted: number;
+  is_public: number;
+  is_paused: number;
+  status: MonitorStatus;
+  last_checked_at: number | null;
+  last_ping_at: number | null;
+  last_latency_ms: number | null;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CheckLogRow {
+  id: number;
+  monitor_id: string;
+  status: "up" | "down";
+  status_code: number | null;
+  latency_ms: number | null;
+  error: string | null;
+  checked_at: number;
+}
+
+export interface AlertEvent {
+  monitorName: string;
+  monitorType: MonitorType;
+  target: string;
+  event: "down" | "recovered" | "ssl_expiring" | "test";
+  reason: string;
+  latencyMs?: number | null;
+  timestampMs: number;
+}
+
+export interface ThemeTokens {
+  bg: string;
+  surface: string;
+  surface_subtle: string;
+  border: string;
+  text: string;
+  text_secondary: string;
+  accent: string;
+  teal: string;
+  up: string;
+  down: string;
+  warn: string;
+  radius?: string;
+}
+
+export interface ThemePreset {
+  id: string;
+  name: string;
+  description: string;
+  mode: "adaptive" | "dark" | "light";
+  swatches: [string, string, string, string];
+  light?: ThemeTokens;
+  dark: ThemeTokens;
+}

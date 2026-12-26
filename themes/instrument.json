@@ -1,0 +1,35 @@
+{
+  "id": "instrument",
+  "name": "Instrument",
+  "description": "Warm Alabaster & Obsidian-Pine with Signal Copper",
+  "mode": "adaptive",
+  "swatches": ["#f5f3ee", "#101211", "#c2410c", "#14534b"],
+  "light": {
+    "bg": "#f5f3ee",
+    "surface": "#fdfcfa",
+    "surface_subtle": "#ece8df",
+    "border": "#ddd7ca",
+    "text": "#171614",
+    "text_secondary": "#57534b",
+    "accent": "#c2410c",
+    "teal": "#14534b",
+    "up": "#15803d",
+    "down": "#c82829",
+    "warn": "#b45309",
+    "radius": "9px"
+  },
+  "dark": {
+    "bg": "#101211",
+    "surface": "#171a18",
+    "surface_subtle": "#1f2421",
+    "border": "#2a302c",
+    "text": "#f2efe9",
+    "text_secondary": "#a6a298",
+    "accent": "#f26430",
+    "teal": "#2a8c7e",
+    "up": "#34d399",
+    "down": "#f87171",
+    "warn": "#fbbf24",
+    "radius": "9px"
+  }
+}

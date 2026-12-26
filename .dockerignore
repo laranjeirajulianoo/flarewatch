@@ -1,0 +1,12 @@
+.git
+.wrangler
+.dev.vars
+node_modules
+dist
+data
+tests
+docs
+*.sqlite*
+*.log
+themes/*.local.json
+src/generated-themes.ts

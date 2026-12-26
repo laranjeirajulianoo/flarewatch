@@ -1,0 +1,393 @@
+import { ICONS } from "./shared.js";
+
+export interface AdminScriptIcons {
+  copyIcon: string;
+  pauseIcon: string;
+  playIcon: string;
+  trashIcon: string;
+}
+
+export interface BuiltInThemeMeta {
+  id: string;
+  name: string;
+  mode: string;
+  swatches: string[];
+  imported: boolean;
+}
+
+export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: BuiltInThemeMeta[]): string {
+  const { copyIcon, pauseIcon, playIcon, trashIcon } = icons;
+  return `
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const IC_COPY = ${JSON.stringify(copyIcon)};
+    const IC_PAUSE = ${JSON.stringify(pauseIcon)};
+    const IC_PLAY = ${JSON.stringify(playIcon)};
+    const IC_TRASH = ${JSON.stringify(trashIcon)};
+    const IC_BELL = ${JSON.stringify(ICONS.bell)};
+
+    const toast = (msg) => {
+      const el = document.getElementById('toast');
+      el.textContent = msg; el.style.display = 'block';
+      setTimeout(() => el.style.display = 'none', 2500);
+    };
+    window.copyText = async (text, label) => {
+      try { await navigator.clipboard.writeText(text); toast(label + ' copied'); }
+      catch { toast('Copy failed'); }
+    };
+
+    let activeFilter = 'all';
+    let monitorsPage = 1;
+    let incidentsPage = 1;
+    let searchTimer = null;
+
+    window.switchSection = (name) => {
+      for (const s of ['monitors', 'incidents', 'alerts', 'appearance']) {
+        document.getElementById('sec-' + s).classList.toggle('hidden', s !== name);
+      }
+      document.querySelectorAll('.side-item').forEach((b) => {
+        b.classList.toggle('active', b.dataset.section === name);
+      });
+    };
+    window.setFilter = (f) => {
+      activeFilter = f;
+      monitorsPage = 1;
+      document.querySelectorAll('.seg-tab').forEach((b) => b.classList.toggle('active', b.dataset.filter === f));
+      loadMonitors(1);
+    };
+    window.onSearchInput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { monitorsPage = 1; loadMonitors(1); }, 220);
+    };
+    window.openDrawer = () => document.getElementById('drawerBackdrop').classList.add('open');
+    window.closeDrawer = () => document.getElementById('drawerBackdrop').classList.remove('open');
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+
+    window.syncType = () => {
+      const isHb = document.getElementById('typeSelect').value === 'heartbeat';
+      document.getElementById('urlWrap').classList.toggle('hidden', isHb);
+      document.getElementById('statusWrap').classList.toggle('hidden', isHb);
+      document.getElementById('sslWrap').classList.toggle('hidden', isHb);
+      document.getElementById('graceWrap').classList.toggle('hidden', !isHb);
+    };
+
+    function renderPager(elId, page, totalPages, total, fnName) {
+      const el = document.getElementById(elId);
+      if (totalPages <= 1) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      el.innerHTML =
+        '<span class="num">Page ' + page + ' of ' + totalPages + ' · ' + total + ' total</span>' +
+        '<div class="pager-btns">' +
+          '<button class="btn" type="button" ' + (page <= 1 ? 'disabled' : 'onclick="' + fnName + '(' + (page - 1) + ')"') + '>Prev</button>' +
+          '<button class="btn" type="button" ' + (page >= totalPages ? 'disabled' : 'onclick="' + fnName + '(' + (page + 1) + ')"') + '>Next</button>' +
+        '</div>';
+    }
+
+    window.loadMonitors = async (page = monitorsPage) => {
+      monitorsPage = page;
+      const q = (document.getElementById('searchInput').value || '').trim();
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: '20',
+        filter: activeFilter,
+      });
+      if (q) params.set('q', q);
+      const res = await fetch('/api/admin/monitors?' + params.toString());
+      const data = await res.json();
+      const list = data.monitors || [];
+      if (activeFilter === 'all' && !q) {
+        document.getElementById('navMonitorCount').textContent = String(data.total ?? list.length);
+      }
+      const tbody = document.getElementById('monitorsBody');
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted);padding:24px 16px">No monitors match this filter.</td></tr>';
+      } else {
+        tbody.innerHTML = list.map((m) => {
+          const pingUrl = m.type === 'heartbeat' && m.ping_token ? location.origin + '/api/ping/' + m.ping_token : '';
+          const curlCmd = pingUrl ? 'curl -fsS -m 10 ' + pingUrl : '';
+          const pillCls = m.is_paused ? 'warn' : m.status;
+          const pillTxt = m.is_paused ? 'Paused' : m.status;
+          return '<tr>' +
+            '<td><strong>' + esc(m.name) + '</strong><span class="target-sub mono">' + esc(m.url || pingUrl || '—') + '</span></td>' +
+            '<td><span class="pill ' + (m.type === 'heartbeat' ? 'teal' : 'muted') + '">' + esc(m.type.toUpperCase()) + '</span></td>' +
+            '<td><span class="pill ' + esc(pillCls) + '"><span class="dot ' + esc(pillCls) + '"></span>' + esc(pillTxt) + '</span></td>' +
+            '<td class="num" style="color:var(--text-secondary)">' + m.interval_sec + 's' + (m.type === 'heartbeat' ? ' +' + m.grace_sec + 's' : '') + '</td>' +
+            '<td style="text-align:right"><div class="actions">' +
+              (curlCmd ? '<button class="btn-icon ghost" title="Copy curl command" aria-label="Copy curl" onclick="copyText(\\'' + esc(curlCmd) + '\\',\\'curl command\\')">' + IC_COPY + '</button>' : '') +
+              '<button class="btn-icon ghost" title="' + (m.is_paused ? 'Resume' : 'Pause') + '" aria-label="' + (m.is_paused ? 'Resume' : 'Pause') + '" onclick="togglePause(\\'' + esc(m.id) + '\\',' + (m.is_paused ? 0 : 1) + ')">' + (m.is_paused ? IC_PLAY : IC_PAUSE) + '</button>' +
+              '<button class="btn-icon danger" title="Delete" aria-label="Delete" onclick="delMonitor(\\'' + esc(m.id) + '\\')">' + IC_TRASH + '</button>' +
+            '</div></td>' +
+          '</tr>';
+        }).join('');
+      }
+      renderPager('monitorsPager', data.page || 1, data.totalPages || 1, data.total || 0, 'loadMonitors');
+    };
+
+    window.loadIncidents = async (page = incidentsPage) => {
+      incidentsPage = page;
+      const res = await fetch('/api/admin/incidents?page=' + page + '&limit=15');
+      const data = await res.json();
+      const incs = data.incidents || [];
+      document.getElementById('navIncidentCount').textContent = String(data.ongoing || data.total || 0);
+      const incEl = document.getElementById('adminIncidents');
+      incEl.innerHTML = !incs.length
+        ? '<div style="padding:20px;color:var(--text-muted)">No incidents recorded.</div>'
+        : incs.map((i) =>
+            '<div class="inc-row">' +
+              '<div class="inc-top">' +
+                '<div style="display:flex;align-items:center;gap:8px"><strong>' + esc(i.monitor_name) + '</strong><span class="pill ' + (i.resolved_at ? 'up' : 'down') + '">' + (i.resolved_at ? 'Resolved' : 'Ongoing') + '</span></div>' +
+                '<span class="num" style="font-size:12px;color:var(--text-muted)">' + new Date(i.started_at).toLocaleString() + '</span>' +
+              '</div>' +
+              '<div class="inc-sub">' + esc(i.reason || i.kind) + '</div>' +
+            '</div>'
+          ).join('');
+      renderPager('incidentsPager', data.page || 1, data.totalPages || 1, data.total || 0, 'loadIncidents');
+    };
+
+    window.toggleAddAlert = (force) => {
+      const card = document.getElementById('addAlertCard');
+      if (typeof force === 'boolean') card.classList.toggle('hidden', !force);
+      else card.classList.toggle('hidden');
+    };
+
+    window.loadAlerts = async () => {
+      const res = await fetch('/api/admin/alerts');
+      const { channels } = await res.json();
+      const list = channels || [];
+      const tbody = document.getElementById('alertsBody');
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="4" style="color:var(--text-muted);padding:24px 16px">No alert channels configured yet. Click "+ Add channel" to add Discord, Slack, or a custom webhook.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map((ch) => {
+        const active = ch.is_enabled === 1;
+        return '<tr>' +
+          '<td><strong>' + esc(ch.name) + '</strong><span class="target-sub mono">' + esc(ch.url) + '</span></td>' +
+          '<td><span class="pill ' + (ch.type === 'discord' ? 'teal' : 'muted') + '">' + esc(ch.type.toUpperCase()) + '</span></td>' +
+          '<td><span class="pill ' + (active ? 'up' : 'warn') + '"><span class="dot ' + (active ? 'up' : 'warn') + '"></span>' + (active ? 'Active' : 'Paused') + '</span></td>' +
+          '<td style="text-align:right"><div class="actions">' +
+            '<button class="btn-icon ghost" title="Send test alert" aria-label="Send test alert" onclick="testChannel(\\'' + esc(ch.id) + '\\')">' + IC_BELL + '</button>' +
+            '<button class="btn-icon ghost" title="' + (active ? 'Pause channel' : 'Resume channel') + '" aria-label="' + (active ? 'Pause channel' : 'Resume channel') + '" onclick="toggleChannel(\\'' + esc(ch.id) + '\\',' + (active ? 0 : 1) + ')">' + (active ? IC_PAUSE : IC_PLAY) + '</button>' +
+            '<button class="btn-icon danger" title="Delete channel" aria-label="Delete channel" onclick="deleteChannel(\\'' + esc(ch.id) + '\\')">' + IC_TRASH + '</button>' +
+          '</div></td>' +
+        '</tr>';
+      }).join('');
+    };
+
+    window.testChannel = async (id) => {
+      const res = await fetch('/api/admin/alerts/' + encodeURIComponent(id) + '/test', { method: 'POST' });
+      const d = await res.json();
+      toast(d.sent ? 'Test alert delivered' : 'Test alert failed — check webhook URL');
+    };
+    window.toggleChannel = async (id, enabled) => {
+      await fetch('/api/admin/alerts/' + encodeURIComponent(id), {
+        method: 'PATCH', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ is_enabled: enabled })
+      });
+      toast(enabled ? 'Channel resumed' : 'Channel paused');
+      loadAlerts();
+    };
+    window.deleteChannel = async (id) => {
+      if (!confirm('Remove this alert channel?')) return;
+      await fetch('/api/admin/alerts/' + encodeURIComponent(id), { method: 'DELETE' });
+      toast('Channel removed');
+      loadAlerts();
+    };
+
+    async function loadAdmin() {
+      const [sRes, tRes] = await Promise.all([
+        fetch('/api/admin/settings'),
+        fetch('/api/admin/themes'),
+        loadMonitors(monitorsPage),
+        loadIncidents(incidentsPage),
+        loadAlerts()
+      ]);
+      const { settings } = await sRes.json();
+      const { themes: importedThemes } = await tRes.json();
+
+      document.getElementById('siteTitleInput').value = settings.site_title || '';
+      document.getElementById('brandLogoInput').value = settings.brand_logo_url || '';
+
+      themeCatalog = [
+        ...BUILT_IN_THEMES,
+        ...(importedThemes || []).map((t) => ({
+          id: t.id,
+          rawId: t.rawId,
+          name: t.name + ' (imported)',
+          mode: t.mode,
+          swatches: t.swatches,
+          imported: true,
+        })),
+      ];
+      const sel = document.getElementById('themeSelect');
+      sel.innerHTML = themeCatalog
+        .map((t) => '<option value="' + esc(t.id) + '">' + esc(t.name) + ' — ' + esc(t.mode) + '</option>')
+        .join('');
+      const currentTheme = settings.theme_preset || 'instrument';
+      sel.value = themeCatalog.some((t) => t.id === currentTheme) ? currentTheme : 'instrument';
+      syncThemePreviewMeta();
+    }
+
+    const BUILT_IN_THEMES = ${JSON.stringify(builtInThemeMeta)};
+    let themeCatalog = [...BUILT_IN_THEMES];
+
+    function syncThemePreviewMeta() {
+      const id = document.getElementById('themeSelect').value;
+      const found = themeCatalog.find((t) => t.id === id);
+      const sw = document.getElementById('themeSwatches');
+      sw.innerHTML = found ? found.swatches.map((hex) => '<span class="swatch" style="background:' + esc(hex) + '"></span>').join('') : '';
+      document.getElementById('deleteThemeBtn').classList.toggle('hidden', !(found && found.imported));
+    }
+    document.getElementById('themeSelect').addEventListener('change', syncThemePreviewMeta);
+
+    document.getElementById('brandForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          site_title: document.getElementById('siteTitleInput').value,
+          brand_logo_url: document.getElementById('brandLogoInput').value
+        })
+      });
+      const d = await res.json();
+      if (!res.ok) { toast('Error: ' + (d.error || 'failed')); return; }
+      toast('Brand saved — reloading...');
+      setTimeout(() => location.reload(), 400);
+    });
+
+    window.loadThemeTemplate = () => {
+      const tpl = {
+        id: 'acme-brand',
+        name: 'Company Brand Theme',
+        mode: 'adaptive',
+        light: {
+          bg: '#f8fafc', surface: '#ffffff', surface_subtle: '#f1f5f9', border: '#e2e8f0',
+          text: '#0f172a', text_secondary: '#475569', accent: '#2563eb', teal: '#0284c7',
+          up: '#16a34a', down: '#dc2626', warn: '#d97706', radius: '8px'
+        },
+        dark: {
+          bg: '#0b1120', surface: '#0f172a', surface_subtle: '#1e293b', border: '#263248',
+          text: '#f8fafc', text_secondary: '#94a3b8', accent: '#3b82f6', teal: '#38bdf8',
+          up: '#22c55e', down: '#f87171', warn: '#fbbf24', radius: '8px'
+        }
+      };
+      document.getElementById('customThemeJson').value = JSON.stringify(tpl, null, 2);
+      toast('Template loaded');
+    };
+    async function importThemeText(rawText) {
+      const res = await fetch('/api/admin/themes', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ theme_json: rawText })
+      });
+      const d = await res.json();
+      if (!res.ok) { toast('Invalid theme: ' + (d.error || 'validation failed')); return; }
+      document.getElementById('customThemeWrap').classList.add('hidden');
+      toast('Theme "' + d.name + '" imported');
+      await loadAdmin();
+      document.getElementById('themeSelect').value = d.id;
+      syncThemePreviewMeta();
+    }
+    document.getElementById('themeFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      await importThemeText(text);
+      e.target.value = '';
+    });
+    document.getElementById('importThemeBtn').addEventListener('click', async () => {
+      await importThemeText(document.getElementById('customThemeJson').value);
+    });
+    document.getElementById('deleteThemeBtn').addEventListener('click', async () => {
+      const id = document.getElementById('themeSelect').value;
+      const found = themeCatalog.find((t) => t.id === id && t.imported);
+      if (!found || !confirm('Remove this imported theme?')) return;
+      await fetch('/api/admin/themes/' + encodeURIComponent(found.rawId), { method: 'DELETE' });
+      toast('Theme removed');
+      loadAdmin();
+    });
+    document.getElementById('saveThemeBtn').addEventListener('click', async () => {
+      const preset = document.getElementById('themeSelect').value;
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ theme_preset: preset })
+      });
+      const d = await res.json();
+      if (!res.ok) { toast('Error: ' + (d.error || 'failed')); return; }
+      toast('Theme applied — reloading...');
+      setTimeout(() => location.reload(), 400);
+    });
+
+    window.togglePause = async (id, paused) => {
+      await fetch('/api/admin/monitors/' + encodeURIComponent(id), {
+        method: 'PATCH', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ is_paused: paused })
+      });
+      toast(paused ? 'Monitor paused' : 'Monitor resumed');
+      loadMonitors(monitorsPage);
+    };
+    window.delMonitor = async (id) => {
+      if (!confirm('Delete this monitor and its history?')) return;
+      await fetch('/api/admin/monitors/' + encodeURIComponent(id), { method: 'DELETE' });
+      toast('Monitor deleted');
+      loadMonitors(monitorsPage);
+    };
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/api/admin/logout', { method: 'POST' });
+      location.reload();
+    });
+    document.getElementById('runNowBtn').addEventListener('click', async () => {
+      const res = await fetch('/api/admin/check-now', { method: 'POST' });
+      const d = await res.json();
+      toast('Checked ' + d.httpChecked + ' HTTP, ' + d.heartbeatsChecked + ' heartbeats');
+      loadMonitors(monitorsPage);
+      loadIncidents(incidentsPage);
+    });
+    document.getElementById('addForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const res = await fetch('/api/admin/monitors', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          name: fd.get('name'),
+          type: fd.get('type'),
+          url: fd.get('url') || null,
+          expected_status: Number(fd.get('expected_status') || 200),
+          interval_sec: Number(fd.get('interval_sec') || 60),
+          grace_sec: Number(fd.get('grace_sec') || 60),
+          is_public: fd.get('is_public') ? 1 : 0,
+          check_ssl: fd.get('check_ssl') ? 1 : 0
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { toast('Error: ' + (data.error || 'failed')); return; }
+      e.target.reset(); syncType(); closeDrawer();
+      toast('Monitor created');
+      loadMonitors(1);
+    });
+    document.getElementById('addAlertForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const res = await fetch('/api/admin/alerts', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          name: fd.get('name'),
+          type: fd.get('type'),
+          url: fd.get('url')
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { toast('Error: ' + (data.error || 'failed')); return; }
+      e.target.reset();
+      toggleAddAlert(false);
+      toast('Alert channel added');
+      loadAlerts();
+    });
+
+    syncType();
+    loadAdmin();
+`;
+}
