@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { invalidateStatusCache } from "../cache.js";
 import { runCronCycle } from "../checker.js";
+import { decryptMonitorHeaders, encryptMonitorHeaders } from "../crypto.js";
 import { parsePagination } from "../middleware/auth.js";
 import {
   generateToken,
@@ -13,12 +14,13 @@ import type { Env, MonitorRow } from "../types.js";
 
 export const adminMonitorRoutes = new Hono<{ Bindings: Env }>();
 
-function redactMonitorForAdmin(row: MonitorRow) {
-  const headerNames = Object.keys(parseStoredRequestHeaders(row.request_headers));
+async function redactMonitorForAdmin(env: Env, row: MonitorRow) {
+  const decrypted = await decryptMonitorHeaders(env, row.id, row.request_headers);
+  const headerNames = Object.keys(parseStoredRequestHeaders(decrypted));
   return {
     ...row,
     request_headers: null,
-    has_custom_headers: headerNames.length > 0,
+    has_custom_headers: headerNames.length > 0 || Boolean(row.request_headers),
     custom_header_names: headerNames,
   };
 }
@@ -52,8 +54,9 @@ adminMonitorRoutes.get("/api/admin/monitors", async (c) => {
   ]);
 
   const total = Number(countRow?.total ?? 0);
+  const redacted = await Promise.all(rows.results.map((r) => redactMonitorForAdmin(c.env, r)));
   return c.json({
-    monitors: rows.results.map(redactMonitorForAdmin),
+    monitors: redacted,
     total,
     page,
     limit,
@@ -69,9 +72,10 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
   const type = body.type === "heartbeat" ? "heartbeat" : "http";
   if (!name || name.length > 100) return c.json({ error: "Name must be 1-100 characters" }, 400);
 
+  const id = generateToken(8);
   let url: string | null = null;
   let expectedBody: string | null = null;
-  let requestHeadersJson: string | null = null;
+  let requestHeadersStored: string | null = null;
   if (type === "http") {
     const check = validateExternalUrl(String(body.url ?? ""));
     if (!check.ok) return c.json({ error: check.error }, 400);
@@ -83,7 +87,7 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
 
     const headersCheck = validateRequestHeaders(body.request_headers);
     if (!headersCheck.ok) return c.json({ error: headersCheck.error }, 400);
-    requestHeadersJson = headersCheck.json;
+    requestHeadersStored = await encryptMonitorHeaders(c.env, id, headersCheck.json);
   }
 
   const expectedStatus = Math.min(Math.max(Number(body.expected_status ?? 200), 100), 599);
@@ -93,7 +97,6 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
   const isPublic = body.is_public === 0 || body.is_public === false ? 0 : 1;
   const checkSsl = type === "http" && body.check_ssl !== 0 && body.check_ssl !== false ? 1 : 0;
 
-  const id = generateToken(8);
   const pingToken = type === "heartbeat" ? generateToken(16) : null;
   const now = Date.now();
 
@@ -109,7 +112,7 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
       url,
       expectedStatus,
       expectedBody,
-      requestHeadersJson,
+      requestHeadersStored,
       intervalSec,
       graceSec,
       failureThreshold,
@@ -182,11 +185,18 @@ adminMonitorRoutes.patch("/api/admin/monitors/:id", async (c) => {
     }
     if (body.clear_request_headers === true) {
       sets.push("request_headers = NULL");
-    } else if (body.request_headers !== undefined && String(body.request_headers ?? "").trim() !== "") {
-      const headersCheck = validateRequestHeaders(body.request_headers);
-      if (!headersCheck.ok) return c.json({ error: headersCheck.error }, 400);
-      sets.push("request_headers = ?");
-      params.push(headersCheck.json);
+    } else if (body.request_headers !== undefined) {
+      const hasContent =
+        typeof body.request_headers === "string"
+          ? body.request_headers.trim() !== ""
+          : Boolean(body.request_headers && typeof body.request_headers === "object" && Object.keys(body.request_headers).length > 0);
+      if (hasContent) {
+        const headersCheck = validateRequestHeaders(body.request_headers);
+        if (!headersCheck.ok) return c.json({ error: headersCheck.error }, 400);
+        const encrypted = await encryptMonitorHeaders(c.env, id, headersCheck.json);
+        sets.push("request_headers = ?");
+        params.push(encrypted);
+      }
     }
     if (body.check_ssl !== undefined) {
       sets.push("check_ssl = ?");

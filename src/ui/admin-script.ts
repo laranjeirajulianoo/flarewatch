@@ -44,6 +44,113 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
     let searchTimer = null;
     let editingMonitorId = null;
     let monitorsCache = [];
+    let rawHeadersMode = false;
+
+    const isSensitiveHeader = (name) => /(auth|token|key|secret|cookie|password)/i.test(String(name || ''));
+
+    function resetHeaderBuilder() {
+      rawHeadersMode = false;
+      document.getElementById('headerRows').innerHTML = '';
+      document.getElementById('requestHeadersInput').value = '';
+      document.getElementById('headerKvWrap').classList.remove('hidden');
+      document.getElementById('requestHeadersInput').classList.add('hidden');
+      document.getElementById('toggleRawHeadersBtn').textContent = 'Edit raw';
+    }
+
+    window.addHeaderRow = (k = '', v = '') => {
+      const container = document.getElementById('headerRows');
+      const row = document.createElement('div');
+      row.className = 'hdr-row';
+      row.style.cssText = 'display:grid;grid-template-columns:1fr 1.2fr auto;gap:6px;align-items:center';
+      const keyInp = document.createElement('input');
+      keyInp.type = 'text';
+      keyInp.className = 'mono hdr-k';
+      keyInp.placeholder = 'Authorization';
+      keyInp.value = k;
+      keyInp.setAttribute('aria-label', 'Header name');
+      const valInp = document.createElement('input');
+      valInp.type = isSensitiveHeader(k) ? 'password' : 'text';
+      valInp.className = 'mono hdr-v';
+      valInp.placeholder = 'Bearer ...';
+      valInp.value = v;
+      valInp.autocomplete = 'off';
+      valInp.setAttribute('aria-label', 'Header value');
+      keyInp.addEventListener('input', () => {
+        valInp.type = isSensitiveHeader(keyInp.value) ? 'password' : 'text';
+      });
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'btn-icon danger';
+      rmBtn.title = 'Remove header';
+      rmBtn.setAttribute('aria-label', 'Remove header');
+      rmBtn.innerHTML = '&times;';
+      rmBtn.addEventListener('click', () => row.remove());
+      row.append(keyInp, valInp, rmBtn);
+      container.appendChild(row);
+    };
+
+    function readKvPairs() {
+      const pairs = [];
+      document.querySelectorAll('#headerRows .hdr-row').forEach((row) => {
+        const k = row.querySelector('.hdr-k').value.trim();
+        const v = row.querySelector('.hdr-v').value.trim();
+        if (k || v) pairs.push([k, v]);
+      });
+      return pairs;
+    }
+
+    window.toggleRawHeadersMode = () => {
+      const kvWrap = document.getElementById('headerKvWrap');
+      const rawEl = document.getElementById('requestHeadersInput');
+      const btn = document.getElementById('toggleRawHeadersBtn');
+      if (!rawHeadersMode) {
+        const pairs = readKvPairs();
+        if (pairs.length) {
+          rawEl.value = pairs.map(([k, v]) => k + ': ' + v).join('\n');
+        }
+        rawHeadersMode = true;
+        kvWrap.classList.add('hidden');
+        rawEl.classList.remove('hidden');
+        btn.textContent = 'Key-value';
+      } else {
+        const raw = rawEl.value.trim();
+        document.getElementById('headerRows').innerHTML = '';
+        if (raw) {
+          if (raw.startsWith('{')) {
+            try {
+              const obj = JSON.parse(raw);
+              for (const [k, v] of Object.entries(obj)) addHeaderRow(k, String(v ?? ''));
+            } catch {
+              toast('Invalid JSON — fix before switching to key-value mode');
+              return;
+            }
+          } else {
+            for (const line of raw.split(/\r?\n/)) {
+              const clean = line.trim();
+              if (!clean) continue;
+              const idx = clean.indexOf(':');
+              if (idx > 0) addHeaderRow(clean.slice(0, idx).trim(), clean.slice(idx + 1).trim());
+            }
+          }
+        }
+        rawHeadersMode = false;
+        rawEl.classList.add('hidden');
+        kvWrap.classList.remove('hidden');
+        btn.textContent = 'Edit raw';
+      }
+    };
+
+    function collectRequestHeaders() {
+      if (rawHeadersMode) {
+        const txt = document.getElementById('requestHeadersInput').value.trim();
+        return txt || null;
+      }
+      const pairs = readKvPairs();
+      if (!pairs.length) return null;
+      const obj = {};
+      for (const [k, v] of pairs) obj[k] = v;
+      return obj;
+    }
 
     window.switchSection = (name) => {
       for (const s of ['monitors', 'incidents', 'alerts', 'appearance']) {
@@ -67,10 +174,11 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       editingMonitorId = null;
       const form = document.getElementById('addForm');
       form.reset();
+      resetHeaderBuilder();
       document.getElementById('typeSelect').disabled = false;
       document.getElementById('drawerTitle').textContent = 'New monitor';
       document.getElementById('drawerSubmitBtn').textContent = 'Create monitor';
-      document.getElementById('savedHeadersHint').textContent = 'One Header: Value per line (or JSON object). Stored server-side and never shown publicly.';
+      document.getElementById('savedHeadersHint').textContent = 'Encrypted with AES-256-GCM in the database and never shown publicly.';
       document.getElementById('clearHeadersWrap').classList.add('hidden');
       document.getElementById('clearHeadersInput').checked = false;
       document.getElementById('advancedHttpWrap').open = false;
@@ -83,6 +191,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       editingMonitorId = m.id;
       const form = document.getElementById('addForm');
       form.reset();
+      resetHeaderBuilder();
       form.elements.name.value = m.name || '';
       form.elements.type.value = m.type || 'http';
       document.getElementById('typeSelect').disabled = true;
@@ -92,7 +201,6 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       form.elements.grace_sec.value = String(m.grace_sec ?? 60);
       form.elements.failure_threshold.value = String(m.failure_threshold ?? 2);
       form.elements.expected_body.value = m.expected_body || '';
-      form.elements.request_headers.value = '';
       form.elements.is_public.checked = m.is_public !== 0;
       form.elements.check_ssl.checked = m.check_ssl !== 0;
       document.getElementById('drawerTitle').textContent = 'Edit monitor';
@@ -100,8 +208,8 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       const hasHeaders = Boolean(m.has_custom_headers);
       const headerNames = Array.isArray(m.custom_header_names) ? m.custom_header_names.join(', ') : '';
       document.getElementById('savedHeadersHint').textContent = hasHeaders
-        ? 'Saved headers: ' + headerNames + '. Leave blank to keep existing values, or paste new headers to replace.'
-        : 'One Header: Value per line (or JSON object). Stored server-side and never shown publicly.';
+        ? 'Encrypted headers saved (' + (headerNames || 'present') + '). Leave empty to keep existing values, or add new rows to replace.'
+        : 'Encrypted with AES-256-GCM in the database and never shown publicly.';
       document.getElementById('clearHeadersWrap').classList.toggle('hidden', !hasHeaders);
       document.getElementById('clearHeadersInput').checked = false;
       document.getElementById('advancedHttpWrap').open = Boolean(m.expected_body || hasHeaders || (m.failure_threshold && m.failure_threshold !== 2));
@@ -475,7 +583,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
         url: fd.get('url') || null,
         expected_status: Number(fd.get('expected_status') || 200),
         expected_body: fd.get('expected_body') || null,
-        request_headers: fd.get('request_headers') || null,
+        request_headers: collectRequestHeaders(),
         clear_request_headers: Boolean(fd.get('clear_request_headers')),
         failure_threshold: Number(fd.get('failure_threshold') || 2),
         interval_sec: Number(fd.get('interval_sec') || 60),

@@ -1,6 +1,8 @@
 export interface Env {
   DB: D1Database;
   ADMIN_TOKEN?: string;
+  ENCRYPTION_KEY?: string;
+  ENCRYPTION_KEY_PREVIOUS?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
   HIDE_ADMIN_LINK?: string;

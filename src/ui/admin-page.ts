@@ -317,9 +317,16 @@ export function renderAdminPage(
               <input id="expectedBodyInput" name="expected_body" class="mono" placeholder='"current_state":"running"' maxlength="256" />
             </div>
             <div class="field" style="margin-bottom:4px">
-              <label for="requestHeadersInput">Custom request headers (optional)</label>
-              <textarea id="requestHeadersInput" name="request_headers" class="code-area" style="min-height:76px" spellcheck="false" placeholder="Authorization: Bearer ...&#10;Accept: application/json"></textarea>
-              <div id="savedHeadersHint" style="font-size:11px;color:var(--text-muted);margin-top:4px">One <code class="mono">Header: Value</code> per line (or JSON object). Stored server-side and never shown publicly.</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+                <label for="requestHeadersInput" style="margin:0">Custom request headers (optional)</label>
+                <button type="button" id="toggleRawHeadersBtn" class="btn" style="padding:2px 8px;font-size:11.5px" onclick="toggleRawHeadersMode()">Edit raw</button>
+              </div>
+              <div id="headerKvWrap">
+                <div id="headerRows" style="display:flex;flex-direction:column;gap:6px"></div>
+                <button type="button" class="btn" style="padding:4px 9px;font-size:12px;margin-top:6px" onclick="addHeaderRow()">${ICONS.plus}<span>Add header</span></button>
+              </div>
+              <textarea id="requestHeadersInput" name="request_headers" class="code-area hidden" style="min-height:76px" spellcheck="false" placeholder="Authorization: Bearer ...&#10;Accept: application/json"></textarea>
+              <div id="savedHeadersHint" style="font-size:11px;color:var(--text-muted);margin-top:6px">Encrypted with AES-256-GCM in the database and never shown publicly.</div>
               <label id="clearHeadersWrap" class="check-line hidden" style="margin-top:6px"><input type="checkbox" id="clearHeadersInput" name="clear_request_headers" /> Clear saved custom headers</label>
             </div>
           </div>

@@ -515,9 +515,43 @@ describe("HTTP response keyword match & custom request headers", () => {
 
 import { sendToChannel } from "../src/alerts.js";
 import { runCronCycle } from "../src/checker.js";
+import { decryptMonitorHeaders, encryptMonitorHeaders, isEncryptedSecret } from "../src/crypto.js";
+
+describe("AES-256-GCM + HKDF + AAD header encryption & key rotation", () => {
+  it("encrypts with random IVs, binds AAD to monitorId, and supports ENCRYPTION_KEY_PREVIOUS rotation", async () => {
+    const envV1 = { ENCRYPTION_KEY: "key-v1-super-secret", ADMIN_TOKEN: "admin-tok" };
+    const plain = JSON.stringify({ Authorization: "Bearer ptlc_secret_123" });
+
+    const c1 = await encryptMonitorHeaders(envV1, "mon-A", plain);
+    const c2 = await encryptMonitorHeaders(envV1, "mon-A", plain);
+    expect(isEncryptedSecret(c1)).toBe(true);
+    expect(c1).not.toBe(c2); // unique 96-bit IV per write
+    expect(c1).not.toContain("ptlc_secret_123");
+
+    // Decrypts cleanly with matching monitorId
+    expect(await decryptMonitorHeaders(envV1, "mon-A", c1)).toBe(plain);
+
+    // AAD rejects ciphertext swapping to another monitorId
+    expect(await decryptMonitorHeaders(envV1, "mon-B", c1)).toBeNull();
+
+    // Key rotation: new ENCRYPTION_KEY + old key in ENCRYPTION_KEY_PREVIOUS still decrypts
+    const envRotated = {
+      ENCRYPTION_KEY: "key-v2-brand-new",
+      ENCRYPTION_KEY_PREVIOUS: "key-v1-super-secret",
+      ADMIN_TOKEN: "admin-tok",
+    };
+    expect(await decryptMonitorHeaders(envRotated, "mon-A", c1)).toBe(plain);
+
+    // Wrong key without previous fails safely
+    expect(await decryptMonitorHeaders({ ENCRYPTION_KEY: "wrong-key", ADMIN_TOKEN: "other" }, "mon-A", c1)).toBeNull();
+
+    // Legacy plaintext JSON remains readable for backward compatibility
+    expect(await decryptMonitorHeaders(envV1, "mon-A", plain)).toBe(plain);
+  });
+});
 
 describe("monitor edit, anti-flapping threshold, Telegram/ntfy alerts & SVG badges", () => {
-  it("edits monitors via PATCH without losing history or overwriting headers unless requested", async () => {
+  it("edits monitors via PATCH without losing history or overwriting encrypted headers unless requested", async () => {
     const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
     const env = { DB: db, ADMIN_TOKEN: "test-admin-secret" };
     const authHeaders = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
@@ -538,7 +572,7 @@ describe("monitor edit, anti-flapping threshold, Telegram/ntfy alerts & SVG badg
       );
       const { id } = (await createRes.json()) as { id: string };
 
-      // Edit name and keyword while leaving request_headers empty -> keeps existing secret header
+      // Edit name and keyword while leaving request_headers empty -> keeps existing encrypted header
       const patchRes = await app.fetch(
         new Request(`http://localhost/api/admin/monitors/${id}`, {
           method: "PATCH",
@@ -560,7 +594,9 @@ describe("monitor edit, anti-flapping threshold, Telegram/ntfy alerts & SVG badg
       expect(stored?.name).toBe("API v2");
       expect(stored?.expected_body).toBe('"ok":true');
       expect(stored?.failure_threshold).toBe(2);
-      expect(stored?.request_headers).toContain("initial_secret");
+      expect(isEncryptedSecret(stored?.request_headers)).toBe(true);
+      expect(stored?.request_headers).not.toContain("initial_secret");
+      expect(await decryptMonitorHeaders(env, id, stored?.request_headers)).toContain("initial_secret");
 
       // Explicitly clear headers
       const clearRes = await app.fetch(

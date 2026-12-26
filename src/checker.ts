@@ -1,4 +1,5 @@
 import { dispatchAlert } from "./alerts.js";
+import { decryptMonitorHeaders } from "./crypto.js";
 import { parseStoredRequestHeaders, validateExternalUrl } from "./security.js";
 import type { Env, MonitorRow } from "./types.js";
 
@@ -41,7 +42,11 @@ export interface HttpCheckResult {
   error: string | null;
 }
 
-export async function performHttpCheck(monitor: MonitorRow, fetchImpl: typeof fetch = fetch): Promise<HttpCheckResult> {
+export async function performHttpCheck(
+  monitor: MonitorRow,
+  fetchImpl: typeof fetch = fetch,
+  env?: Pick<Env, "ENCRYPTION_KEY" | "ENCRYPTION_KEY_PREVIOUS" | "ADMIN_TOKEN">,
+): Promise<HttpCheckResult> {
   if (!monitor.url) {
     return { status: "down", statusCode: null, latencyMs: 0, error: "Monitor URL is missing" };
   }
@@ -56,7 +61,10 @@ export async function performHttpCheck(monitor: MonitorRow, fetchImpl: typeof fe
   const started = Date.now();
 
   try {
-    const customHeaders = parseStoredRequestHeaders(monitor.request_headers);
+    const rawHeaders = env
+      ? await decryptMonitorHeaders(env, monitor.id, monitor.request_headers)
+      : monitor.request_headers;
+    const customHeaders = parseStoredRequestHeaders(rawHeaders);
     const res = await fetchImpl(validated.url.toString(), {
       method: monitor.method || "GET",
       redirect: "follow",
@@ -240,7 +248,7 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     const batch = dueMonitors.slice(i, i + CONCURRENCY);
     await Promise.all(
       batch.map(async (monitor) => {
-        const res = await performHttpCheck(monitor, fetchImpl);
+        const res = await performHttpCheck(monitor, fetchImpl, env);
         httpChecked++;
 
         let sslExpiresAt = monitor.ssl_expires_at;
