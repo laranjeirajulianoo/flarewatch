@@ -1,6 +1,6 @@
 # Deployment Guide
 
-FlareWatch runs from a single codebase on **Cloudflare Workers Free Tier**, **standalone Node.js (22+ / 24 LTS)**, or **Docker**.
+FlareWatch runs from a single codebase on **Cloudflare Workers Free Tier**, **standalone Node.js (22+)**, or **Docker**.
 
 ## Option A: Cloudflare Workers Free Tier (Recommended, $0/month)
 
@@ -24,7 +24,7 @@ FlareWatch runs from a single codebase on **Cloudflare Workers Free Tier**, **st
 
 ## Option B: Standalone Node.js (No External Database)
 
-Uses Node.js built-in `node:sqlite` (Node 22.13+, Node 24 LTS recommended) and an internal cron scheduler:
+Uses Node.js built-in `node:sqlite` (Node 22.13+, current LTS recommended) and an internal cron scheduler:
 
 ```bash
 pnpm install
@@ -36,7 +36,7 @@ Environment variables (see `.env.example`): `PORT` (default `8787`), `HOST` (`0.
 
 ## Option C: Docker Compose (Self-Hosted)
 
-The image runs on `node:24-alpine` as non-root `USER node` with `read_only` rootfs and a built-in `HEALTHCHECK`:
+The image runs on Node.js Alpine LTS (see `Dockerfile`) as non-root `USER node` with `read_only` rootfs and a built-in `HEALTHCHECK`:
 
 ```bash
 ADMIN_TOKEN="$(openssl rand -base64 36)" docker compose up -d --build

@@ -1,5 +1,5 @@
 # Hardened multi-stage standalone image for running FlareWatch outside Cloudflare
-# Zero runtime node_modules (~128 KB minified bundle + Node 24 LTS built-in SQLite).
+# Zero runtime node_modules (~128 KB minified bundle + Node.js LTS built-in SQLite).
 FROM node:24-alpine AS builder
 WORKDIR /app
 RUN corepack enable

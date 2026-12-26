@@ -1,6 +1,8 @@
 # FlareWatch
 
-Zero-VPS, Cloudflare Free-Tier **Uptime, Heartbeat (Dead-Man's Switch) & SSL Expiry Monitor** with a built-in Web Admin UI, public status page, custom themes, and multi-channel webhook alerts. Runs from the same TypeScript codebase on **Cloudflare Workers + D1**, standalone **Node.js (22+ / 24 LTS) + native SQLite**, or **Docker**.
+Zero-VPS, Cloudflare Free-Tier **Uptime, Heartbeat (Dead-Man's Switch) & SSL Expiry Monitor** with a built-in Web Admin UI, public status page, custom themes, and multi-channel webhook alerts. Runs from the same TypeScript codebase on **Cloudflare Workers + D1**, standalone **Node.js 22+ (native SQLite)**, or **Docker**.
+
+**Interactive Overview & Live Theme Preview:** [laranjeirajulianoo.github.io/flarewatch](https://laranjeirajulianoo.github.io/flarewatch/)
 
 ## Features
 
@@ -12,7 +14,7 @@ Zero-VPS, Cloudflare Free-Tier **Uptime, Heartbeat (Dead-Man's Switch) & SSL Exp
 
 ## Quickstart (Local Dev)
 
-Requires **Node.js 22+** (Node 24 LTS recommended) and **pnpm 12+**.
+Requires **Node.js 22+** (current LTS recommended) and **pnpm 12+**.
 
 ```bash
 pnpm install
