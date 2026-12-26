@@ -305,4 +305,88 @@ describe("Cloudflare Access JWT & admin link visibility", () => {
   });
 });
 
+import { app } from "../src/index.js";
+import { parseMaxLogoBytes, validateLogoDataUri } from "../src/security.js";
+
+describe("brand logo upload, dynamic favicon & DB non-accumulation", () => {
+  const sampleWebp = `data:image/webp;base64,${btoa("RIFF0000WEBPVP8 ")}`;
+  const samplePng = `data:image/png;base64,${btoa("\x89PNG\r\n\x1a\n0000")}`;
+
+  it("validates raster data URIs, rejects SVG/oversized payloads, and clamps MAX_LOGO_KB", () => {
+    expect(parseMaxLogoBytes(undefined)).toBe(64 * 1024);
+    expect(parseMaxLogoBytes("4")).toBe(16 * 1024);
+    expect(parseMaxLogoBytes("999")).toBe(256 * 1024);
+
+    expect(validateLogoDataUri(sampleWebp, 64 * 1024).ok).toBe(true);
+    expect(validateLogoDataUri(`data:image/svg+xml;base64,${btoa("<svg><script>alert(1)</script></svg>")}`, 64 * 1024).ok).toBe(false);
+    expect(validateLogoDataUri(sampleWebp, 8).ok).toBe(false);
+  });
+
+  it("renders custom logo as favicon and falls back to default SVG favicon", () => {
+    const custom = renderStatusPage("Acme", undefined, "/brand/logo?v=123");
+    const fallback = renderStatusPage("Acme", undefined, null);
+    expect(custom).toContain('<link rel="icon" href="/brand/logo?v=123" />');
+    expect(fallback).toContain('type="image/svg+xml"');
+  });
+
+  it("overwrites uploaded logo in place, serves /brand/logo, and deletes blob when switching to external URL", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const env = { DB: db, ADMIN_TOKEN: "test-admin-secret" };
+    const authHeaders = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+    try {
+      // Upload logo #1
+      const r1 = await app.fetch(
+        new Request("http://localhost/api/admin/settings", {
+          method: "PUT",
+          headers: authHeaders,
+          body: JSON.stringify({ brand_logo_data: sampleWebp }),
+        }),
+        env,
+      );
+      expect(r1.status).toBe(200);
+
+      // Replace with logo #2 — must overwrite, never accumulate
+      const r2 = await app.fetch(
+        new Request("http://localhost/api/admin/settings", {
+          method: "PUT",
+          headers: authHeaders,
+          body: JSON.stringify({ brand_logo_data: samplePng }),
+        }),
+        env,
+      );
+      expect(r2.status).toBe(200);
+
+      const logoRes = await app.fetch(new Request("http://localhost/brand/logo"), env);
+      expect(logoRes.status).toBe(200);
+      expect(logoRes.headers.get("content-type")).toBe("image/png");
+      expect(logoRes.headers.get("cache-control")).toContain("max-age=86400");
+
+      const countUploaded = await db
+        .prepare("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'brand_logo%'")
+        .first<{ n: number }>();
+      expect(countUploaded?.n).toBe(1);
+
+      // Switch to external URL — must delete brand_logo_data so zero stale bytes remain
+      const r3 = await app.fetch(
+        new Request("http://localhost/api/admin/settings", {
+          method: "PUT",
+          headers: authHeaders,
+          body: JSON.stringify({ brand_logo_url: "https://cdn.example.com/logo.svg" }),
+        }),
+        env,
+      );
+      expect(r3.status).toBe(200);
+
+      const afterSwitch = await db
+        .prepare("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'brand_logo%'")
+        .first<{ n: number }>();
+      expect(afterSwitch?.n).toBe(1);
+      expect((await app.fetch(new Request("http://localhost/brand/logo"), env)).status).toBe(404);
+    } finally {
+      close();
+    }
+  });
+});
+
+
 

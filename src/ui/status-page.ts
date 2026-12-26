@@ -1,5 +1,5 @@
 import { escapeHtml } from "../security.js";
-import { FAVICON_DATA, ICONS, LOGO_SVG_SM, renderBrandMark, THEME_SCRIPT, type ThemeStylePayload } from "./shared.js";
+import { ICONS, LOGO_SVG_SM, renderBrandMark, renderFaviconLink, THEME_SCRIPT, type ThemeStylePayload } from "./shared.js";
 import { DESIGN_CSS } from "./styles.js";
 
 export function renderStatusPage(
@@ -15,7 +15,7 @@ export function renderStatusPage(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>${safeTitle}</title>
-  <link rel="icon" type="image/svg+xml" href="${FAVICON_DATA}" />
+  ${renderFaviconLink(logoUrl)}
   <meta name="description" content="Live service status, uptime history, and incident updates." />
   <script>${THEME_SCRIPT}</script>
   <style>${DESIGN_CSS}</style>

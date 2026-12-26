@@ -17,11 +17,16 @@ export function renderBrandMark(logoUrl: string | null | undefined, alt: string)
   return `<img class="custom-logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(alt)}" onerror="this.style.display='none'" />`;
 }
 
-export const FAVICON_DATA =
+const FAVICON_DATA =
   "data:image/svg+xml," +
   encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="5" fill="#171A18"/><path d="M5.5 13h3.2l2-5 2.6 8 2-4.2 1.2 1.2h2" stroke="#F26430" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18.2" cy="6.2" r="1.8" fill="#2A8C7E"/></svg>',
   );
+
+export function renderFaviconLink(logoUrl?: string | null): string {
+  if (logoUrl) return `<link rel="icon" href="${escapeHtml(logoUrl)}" />`;
+  return `<link rel="icon" type="image/svg+xml" href="${FAVICON_DATA}" />`;
+}
 
 export const ICONS = {
   sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,

@@ -11,7 +11,7 @@ import {
 import { recordHeartbeatPing } from "../checker.js";
 import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "../login-limit.js";
 import { COOKIE_NAME, isAdminAuthorized } from "../middleware/auth.js";
-import { timingSafeEqualStr, validateExternalUrl } from "../security.js";
+import { parseMaxLogoBytes, timingSafeEqualStr, validateExternalUrl, validateLogoDataUri } from "../security.js";
 import { createSession, SESSION_TTL_SEC } from "../session.js";
 import { buildThemeOverrideCss } from "../theme.js";
 import type { CheckLogRow, Env, MonitorRow } from "../types.js";
@@ -30,6 +30,13 @@ function getClientIpKey(header: (name: string) => string | undefined): string {
   return "unknown";
 }
 
+function resolveEnvLogoUrl(env: Env): string | null {
+  const raw = env.BRAND_LOGO_URL?.trim() || "";
+  if (!raw) return null;
+  const check = validateExternalUrl(raw);
+  return check.ok ? check.url.toString() : null;
+}
+
 async function loadBranding(env: Env): Promise<{
   siteTitle: string;
   logoUrl: string | null;
@@ -38,17 +45,26 @@ async function loadBranding(env: Env): Promise<{
 }> {
   const defaultTitle = env.SITE_TITLE || "FlareWatch";
   const envHide = env.HIDE_ADMIN_LINK === "1" || env.HIDE_ADMIN_LINK?.toLowerCase() === "true";
+  const envLogo = resolveEnvLogoUrl(env);
   try {
     const { results } = await env.DB.prepare(
-      "SELECT key, value FROM settings WHERE key IN ('theme_preset', 'custom_theme_json', 'site_title', 'brand_logo_url', 'hide_admin_link')",
-    ).all<{ key: string; value: string }>();
+      "SELECT key, value, updated_at FROM settings WHERE key IN ('theme_preset', 'custom_theme_json', 'site_title', 'brand_logo_url', 'brand_logo_data', 'hide_admin_link')",
+    ).all<{ key: string; value: string; updated_at: number }>();
     const map: Record<string, string> = {};
-    for (const r of results) map[r.key] = r.value;
+    let uploadedLogoAt = 0;
+    for (const r of results) {
+      map[r.key] = r.value;
+      if (r.key === "brand_logo_data") uploadedLogoAt = r.updated_at || 1;
+    }
 
     const siteTitle = map.site_title?.trim() || defaultTitle;
-    const rawLogo = map.brand_logo_url?.trim() || "";
-    const logoCheck = rawLogo ? validateExternalUrl(rawLogo) : null;
-    const logoUrl = logoCheck?.ok ? logoCheck.url.toString() : null;
+    let logoUrl: string | null = envLogo;
+    if (map.brand_logo_data?.trim()) {
+      logoUrl = `/brand/logo?v=${uploadedLogoAt}`;
+    } else if (map.brand_logo_url?.trim()) {
+      const logoCheck = validateExternalUrl(map.brand_logo_url.trim());
+      if (logoCheck.ok) logoUrl = logoCheck.url.toString();
+    }
     const hideAdminLink = envHide || map.hide_admin_link === "1";
 
     const presetId = map.theme_preset || "instrument";
@@ -67,11 +83,27 @@ async function loadBranding(env: Env): Promise<{
 
     return { siteTitle, logoUrl, hideAdminLink, theme };
   } catch {
-    return { siteTitle: defaultTitle, logoUrl: null, hideAdminLink: envHide, theme: buildThemeOverrideCss("instrument", null) };
+    return { siteTitle: defaultTitle, logoUrl: envLogo, hideAdminLink: envHide, theme: buildThemeOverrideCss("instrument", null) };
   }
 }
 
 export const publicRoutes = new Hono<{ Bindings: Env }>();
+
+publicRoutes.get("/brand/logo", async (c) => {
+  const row = await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'brand_logo_data'").first<{
+    value: string;
+  }>();
+  if (!row?.value) return c.notFound();
+  const decoded = validateLogoDataUri(row.value, parseMaxLogoBytes(c.env.MAX_LOGO_KB));
+  if (!decoded.ok) return c.notFound();
+  return new Response(decoded.bytes, {
+    headers: {
+      "Content-Type": decoded.mime,
+      "Cache-Control": "public, max-age=86400, immutable",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+});
 
 publicRoutes.get("/", async (c) => {
   const brand = await loadBranding(c.env);

@@ -1,7 +1,7 @@
 import { escapeHtml } from "../security.js";
 import { THEME_PRESETS } from "../theme.js";
 import { renderAdminScript } from "./admin-script.js";
-import { FAVICON_DATA, ICONS, renderBrandMark, THEME_SCRIPT, type ThemeStylePayload } from "./shared.js";
+import { ICONS, renderBrandMark, renderFaviconLink, THEME_SCRIPT, type ThemeStylePayload } from "./shared.js";
 import { DESIGN_CSS } from "./styles.js";
 
 export function renderAdminPage(
@@ -19,7 +19,7 @@ export function renderAdminPage(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Sign in • ${safeTitle}</title>
-  <link rel="icon" type="image/svg+xml" href="${FAVICON_DATA}" />
+  ${renderFaviconLink(logoUrl)}
   <script>${THEME_SCRIPT}</script>
   <style>${DESIGN_CSS}</style>
   ${themeTag}
@@ -75,7 +75,7 @@ export function renderAdminPage(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Admin • ${safeTitle}</title>
-  <link rel="icon" type="image/svg+xml" href="${FAVICON_DATA}" />
+  ${renderFaviconLink(logoUrl)}
   <script>${THEME_SCRIPT}</script>
   <style>${DESIGN_CSS}</style>
   ${themeTag}
@@ -225,8 +225,16 @@ export function renderAdminPage(
               <input id="siteTitleInput" placeholder="Acme Status" maxlength="60" />
             </div>
             <div class="field">
-              <label for="brandLogoInput">Company Logo URL (PNG, SVG, or WebP)</label>
+              <label for="brandLogoInput">Company Logo & Favicon URL (PNG, SVG, or WebP)</label>
               <input id="brandLogoInput" placeholder="https://example.com/logo.svg" />
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+                <label class="btn" style="padding:5px 10px;font-size:12px;cursor:pointer">
+                  ${ICONS.plus}<span>Upload image</span>
+                  <input type="file" id="logoFileInput" accept="image/png,image/webp,image/jpeg" style="display:none" />
+                </label>
+                <button type="button" class="btn hidden" id="removeLogoBtn" style="padding:5px 10px;font-size:12px">Remove uploaded logo</button>
+              </div>
+              <div id="logoUploadHint" style="font-size:11.5px;color:var(--text-muted);margin-top:6px">Auto-compressed to 128x128 WebP. Also updates the site favicon.</div>
             </div>
             <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 14px;cursor:pointer">
               <input id="hideAdminLinkInput" type="checkbox" style="width:auto" />

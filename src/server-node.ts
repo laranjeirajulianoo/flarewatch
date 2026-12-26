@@ -20,6 +20,8 @@ const env: Env = {
   CF_ACCESS_TEAM_DOMAIN: process.env.CF_ACCESS_TEAM_DOMAIN,
   CF_ACCESS_AUD: process.env.CF_ACCESS_AUD,
   HIDE_ADMIN_LINK: process.env.HIDE_ADMIN_LINK,
+  BRAND_LOGO_URL: process.env.BRAND_LOGO_URL,
+  MAX_LOGO_KB: process.env.MAX_LOGO_KB,
   SITE_TITLE: process.env.SITE_TITLE || "FlareWatch",
   DISCORD_WEBHOOK_URL: process.env.DISCORD_WEBHOOK_URL,
   GENERIC_WEBHOOK_URL: process.env.GENERIC_WEBHOOK_URL,

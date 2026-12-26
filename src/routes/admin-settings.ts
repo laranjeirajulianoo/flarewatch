@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { invalidateStatusCache } from "../cache.js";
 import { parsePagination } from "../middleware/auth.js";
-import { validateExternalUrl } from "../security.js";
+import { parseMaxLogoBytes, validateExternalUrl, validateLogoDataUri } from "../security.js";
 import { slugifyThemeId, THEME_PRESETS, validateCustomThemeJson } from "../theme.js";
 import type { Env } from "../types.js";
 
@@ -36,8 +36,14 @@ adminSettingsRoutes.get("/api/admin/incidents", async (c) => {
 adminSettingsRoutes.get("/api/admin/settings", async (c) => {
   const { results } = await c.env.DB.prepare("SELECT key, value FROM settings").all<{ key: string; value: string }>();
   const settings: Record<string, string> = {};
-  for (const row of results) settings[row.key] = row.value;
-  return c.json({ settings });
+  for (const row of results) {
+    if (row.key === "brand_logo_data") {
+      settings.has_uploaded_logo = "1";
+    } else {
+      settings[row.key] = row.value;
+    }
+  }
+  return c.json({ settings, maxLogoKb: Math.round(parseMaxLogoBytes(c.env.MAX_LOGO_KB) / 1024) });
 });
 
 adminSettingsRoutes.put("/api/admin/settings", async (c) => {
@@ -61,9 +67,24 @@ adminSettingsRoutes.put("/api/admin/settings", async (c) => {
         const check = validateExternalUrl(val);
         if (!check.ok) return c.json({ error: `${key}: ${check.error}` }, 400);
         await upsertSetting(key, check.url.toString());
+        if (key === "brand_logo_url") {
+          await c.env.DB.prepare("DELETE FROM settings WHERE key = 'brand_logo_data'").run();
+        }
       } else {
         await c.env.DB.prepare("DELETE FROM settings WHERE key = ?").bind(key).run();
       }
+    }
+  }
+
+  if ("brand_logo_data" in body) {
+    const raw = String(body.brand_logo_data ?? "").trim();
+    if (raw) {
+      const check = validateLogoDataUri(raw, parseMaxLogoBytes(c.env.MAX_LOGO_KB));
+      if (!check.ok) return c.json({ error: check.error }, 400);
+      await upsertSetting("brand_logo_data", check.dataUri);
+      await c.env.DB.prepare("DELETE FROM settings WHERE key = 'brand_logo_url'").run();
+    } else {
+      await c.env.DB.prepare("DELETE FROM settings WHERE key = 'brand_logo_data'").run();
     }
   }
 

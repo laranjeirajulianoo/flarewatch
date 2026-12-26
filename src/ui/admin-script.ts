@@ -205,12 +205,17 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
         loadIncidents(incidentsPage),
         loadAlerts()
       ]);
-      const { settings } = await sRes.json();
+      const { settings, maxLogoKb } = await sRes.json();
       const { themes: importedThemes } = await tRes.json();
 
       document.getElementById('siteTitleInput').value = settings.site_title || '';
       document.getElementById('brandLogoInput').value = settings.brand_logo_url || '';
       document.getElementById('hideAdminLinkInput').checked = settings.hide_admin_link === '1';
+      const hasUploaded = settings.has_uploaded_logo === '1';
+      document.getElementById('removeLogoBtn').classList.toggle('hidden', !hasUploaded);
+      document.getElementById('logoUploadHint').textContent = hasUploaded
+        ? 'Uploaded logo active (header + favicon). Uploading a new image or saving a URL replaces it.'
+        : 'Auto-compressed to 128x128 WebP (max ' + (maxLogoKb || 64) + ' KB). Also updates the site favicon.';
 
       themeCatalog = [
         ...BUILT_IN_THEMES,
@@ -243,6 +248,55 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       document.getElementById('deleteThemeBtn').classList.toggle('hidden', !(found && found.imported));
     }
     document.getElementById('themeSelect').addEventListener('change', syncThemePreviewMeta);
+
+    async function compressLogoFile(file) {
+      const dataUrl = await new Promise((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(String(r.result || ''));
+        r.onerror = () => rej(new Error('Failed to read image'));
+        r.readAsDataURL(file);
+      });
+      const img = await new Promise((res, rej) => {
+        const el = new Image();
+        el.onload = () => res(el);
+        el.onerror = () => rej(new Error('Unsupported or corrupt image'));
+        el.src = dataUrl;
+      });
+      const scale = Math.min(1, 128 / Math.max(img.width || 1, img.height || 1));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round((img.width || 128) * scale));
+      c.height = Math.max(1, Math.round((img.height || 128) * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const webp = c.toDataURL('image/webp', 0.85);
+      return webp.startsWith('data:image/webp;') ? webp : c.toDataURL('image/png');
+    }
+
+    document.getElementById('logoFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const res = await fetch('/api/admin/settings', {
+          method: 'PUT', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ brand_logo_data: await compressLogoFile(file) })
+        });
+        const d = await res.json();
+        if (!res.ok) { toast('Upload failed: ' + (d.error || 'error')); return; }
+        toast('Logo uploaded — reloading...');
+        setTimeout(() => location.reload(), 400);
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Failed to process image');
+      } finally { e.target.value = ''; }
+    });
+
+    document.getElementById('removeLogoBtn').addEventListener('click', async () => {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ brand_logo_data: '' })
+      });
+      if (!res.ok) { toast('Failed to remove logo'); return; }
+      toast('Uploaded logo removed — reloading...');
+      setTimeout(() => location.reload(), 400);
+    });
 
     document.getElementById('brandForm').addEventListener('submit', async (e) => {
       e.preventDefault();

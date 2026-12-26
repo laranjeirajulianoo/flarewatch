@@ -93,3 +93,37 @@ export function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+
+const LOGO_DATA_URI_RE = /^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/;
+
+export function parseMaxLogoBytes(raw?: string): number {
+  const parsed = Number.parseInt(raw || "64", 10);
+  const kb = Number.isFinite(parsed) ? Math.max(16, Math.min(256, parsed)) : 64;
+  return kb * 1024;
+}
+
+export function validateLogoDataUri(
+  raw: string,
+  maxBytes: number,
+): { ok: true; mime: string; dataUri: string; bytes: Uint8Array } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  const match = LOGO_DATA_URI_RE.exec(trimmed);
+  if (!match) {
+    return { ok: false, error: "Logo upload must be a valid WebP, PNG, or JPEG image (base64 data URI)." };
+  }
+  const subtype = match[1];
+  const b64 = match[2] ?? "";
+  let bin: string;
+  try {
+    bin = atob(b64);
+  } catch {
+    return { ok: false, error: "Invalid base64 image payload." };
+  }
+  if (bin.length === 0 || bin.length > maxBytes) {
+    return { ok: false, error: `Uploaded logo exceeds maximum size (${Math.round(maxBytes / 1024)} KB).` };
+  }
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { ok: true, mime: `image/${subtype}`, dataUri: trimmed, bytes };
+}
+
