@@ -359,9 +359,14 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     }
   }
 
-  // 3. Prune old check_logs (keeps D1 well within Free Tier)
+  // 3. Prune old check_logs and resolved incidents (keeps D1 well within Free Tier)
   const cutoff = nowMs - retentionDays * DAY_MS;
-  await env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff).run();
+  const incidentRetentionDays = Math.max(Number(env.INCIDENT_RETENTION_DAYS || "90"), 7);
+  const incidentCutoff = nowMs - incidentRetentionDays * DAY_MS;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff),
+    env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
+  ]);
 
   return { httpChecked, heartbeatsChecked, sslChecked };
 }

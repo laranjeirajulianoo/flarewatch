@@ -14,6 +14,7 @@ export interface Env {
   MAX_CHECKS_PER_CRON?: string;
   SSL_WARN_DAYS?: string;
   HISTORY_RETENTION_DAYS?: string;
+  INCIDENT_RETENTION_DAYS?: string;
 }
 
 type MonitorType = "http" | "heartbeat";

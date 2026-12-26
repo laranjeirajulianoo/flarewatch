@@ -754,6 +754,42 @@ describe("admin inline script syntax safety", () => {
     const js = renderAdminScript({ copyIcon: "", editIcon: "", pauseIcon: "", playIcon: "", trashIcon: "" }, []);
     expect(() => transformSync(js, { loader: "js" })).not.toThrow();
   });
+
+  it("prunes resolved incidents older than INCIDENT_RETENTION_DAYS while keeping ongoing and recent ones", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const now = 1_766_900_000_000;
+    const dayMs = 24 * 60 * 60 * 1000;
+    try {
+      await db
+        .prepare(
+          "INSERT INTO monitors (id, name, type, url, is_paused, created_at, updated_at) VALUES ('m-ret', 'Ret', 'http', 'https://example.com', 1, ?, ?)",
+        )
+        .bind(now, now)
+        .run();
+      // Old resolved (40 days ago) -> should be pruned with INCIDENT_RETENTION_DAYS=30
+      await db
+        .prepare("INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason) VALUES ('m-ret', 'downtime', ?, ?, 'old')")
+        .bind(now - 41 * dayMs, now - 40 * dayMs)
+        .run();
+      // Recent resolved (5 days ago) -> kept
+      await db
+        .prepare("INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason) VALUES ('m-ret', 'downtime', ?, ?, 'recent')")
+        .bind(now - 6 * dayMs, now - 5 * dayMs)
+        .run();
+      // Old ongoing (50 days ago, unresolved) -> kept
+      await db
+        .prepare("INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason) VALUES ('m-ret', 'downtime', ?, NULL, 'ongoing')")
+        .bind(now - 50 * dayMs)
+        .run();
+
+      await runCronCycle({ DB: db, INCIDENT_RETENTION_DAYS: "30" }, now);
+
+      const remaining = await db.prepare("SELECT reason FROM incidents ORDER BY reason ASC").all<{ reason: string }>();
+      expect(remaining.results.map((r) => r.reason)).toEqual(["ongoing", "recent"]);
+    } finally {
+      close();
+    }
+  });
 });
 
 
