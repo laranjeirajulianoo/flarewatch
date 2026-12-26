@@ -60,9 +60,9 @@ Start by copying [`templates/custom-theme.template.json`](../templates/custom-th
 ```
 
 ### Modes
-- `"adaptive"` — Uses `light` in Light Mode and `dark` in Dark Mode (recommended for public company status pages).
-- `"dark"` — Forces the `dark` palette regardless of OS preference (you only need to provide the `dark` block).
-- `"light"` — Forces the `light` palette regardless of OS preference (you only need to provide the `light` block).
+- `"adaptive"`: Uses `light` in Light Mode and `dark` in Dark Mode (recommended for public company status pages).
+- `"dark"`: Forces the `dark` palette regardless of OS preference (you only need to provide the `dark` block).
+- `"light"`: Forces the `light` palette regardless of OS preference (you only need to provide the `light` block).
 
 ### Token Reference
 
@@ -85,15 +85,15 @@ Start by copying [`templates/custom-theme.template.json`](../templates/custom-th
 
 ## 3. Two Ways to Add Your Custom Theme
 
-### Option A — Drop a `.json` file into `themes/` (Git / Self-Deploy)
+### Option A: Drop a `.json` file into `themes/` (Git / Self-Deploy)
 1. Copy `templates/custom-theme.template.json` to `themes/your-brand.json`.
 2. Edit the `id`, `name`, and hex color tokens.
 3. Run `npm run deploy` (which automatically runs `npm run build:themes`).
 4. Your theme appears as a selectable card in **Admin → Settings → Appearance**.
 
-> **Fail-safe guarantee:** If a file in `themes/` has malformed JSON or an invalid color, `build-themes.mjs` logs a warning and skips only that file — it never breaks the build or the UI.
+> **Fail-safe guarantee:** If a file in `themes/` has malformed JSON or an invalid color, `build-themes.mjs` logs a warning and skips only that file: it never breaks the build or the UI.
 
-### Option B — Import `.json` directly in `/admin` (Zero Redeploy)
+### Option B: Import `.json` directly in `/admin` (Zero Redeploy)
 1. Open **`/admin` → Settings → Appearance**.
 2. Click **`+ Import .json`** (upload a `.json` file) or **Paste JSON** → **Save to theme library**.
 3. The server strictly validates every hex token (`#RGB` / `#RRGGBB`) and `radius` (`0px–20px`) before saving to D1 (`custom_themes`).
