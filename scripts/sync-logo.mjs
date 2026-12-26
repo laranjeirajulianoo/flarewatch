@@ -29,23 +29,38 @@ if (!innerMatch) {
 const inner = innerMatch[1].trim();
 const compactInner = inner.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
 
+// Standalone favicon keeps static high-contrast hex colors (browser tabs cannot read page CSS vars).
 const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" fill="none">${compactInner}</svg>`;
 const faviconHref = `data:image/svg+xml,${encodeURIComponent(faviconSvg)}`;
 
+// Inline app/site SVGs map brand hexes to theme CSS custom properties with safe fallbacks.
+function toThemedInner(markup, prefix = "") {
+  const v = (name, fallback) => `var(--${prefix}${name}, ${fallback})`;
+  return markup
+    .replaceAll("#171A18", v("surface-subtle", "#171A18"))
+    .replaceAll("#303733", v(prefix ? "border" : "border-strong", "#303733"))
+    .replaceAll("#F26430", v("accent", "#F26430"))
+    .replaceAll("#34A89A", v("teal", "#34A89A"))
+    .replaceAll("#F2EFE9", v("text", "#F2EFE9"));
+}
+
+const themedInner = toThemedInner(inner);
+const previewThemedInner = toThemedInner(inner, "pv-");
+
 // 1. Update src/ui/shared.ts
 const sharedSrc = readFileSync(SHARED_TS, "utf8");
-const indentedInner = inner
+const indentedInner = themedInner
   .split("\n")
   .map((line) => `  ${line.trim()}`)
   .join("\n");
 
 let nextShared = sharedSrc.replace(
   /const LOGO_SVG = `<svg[\s\S]*?<\/svg>`;/,
-  `const LOGO_SVG = \`<svg class="brand-logo" width="28" height="28" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${indentedInner}\n</svg>\`;`,
+  `const LOGO_SVG = \`<svg class="brand-logo" width="22" height="22" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${indentedInner}\n</svg>\`;`,
 );
 nextShared = nextShared.replace(
   /export const LOGO_SVG_SM = `<svg[\s\S]*?<\/svg>`;/,
-  `export const LOGO_SVG_SM = \`<svg width="18" height="18" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${indentedInner}\n</svg>\`;`,
+  `export const LOGO_SVG_SM = \`<svg width="14" height="14" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${indentedInner}\n</svg>\`;`,
 );
 nextShared = nextShared.replace(
   /const FAVICON_DATA =\s*"data:image\/svg\+xml," \+\s*encodeURIComponent\(\s*'[^']*',\s*\);/,
@@ -61,7 +76,7 @@ if (nextShared === sharedSrc) {
 
 // 2. Update site/index.html (favicon + header brand svg)
 const siteSrc = readFileSync(SITE_HTML, "utf8");
-const siteIndentedInner = inner
+const siteIndentedInner = themedInner
   .split("\n")
   .map((line) => `          ${line.trim()}`)
   .join("\n");
@@ -72,7 +87,7 @@ let nextSite = siteSrc.replace(
 );
 nextSite = nextSite.replace(
   /(<a class="brand"[^>]*>\s*)<svg[\s\S]*?<\/svg>/,
-  `$1<svg width="30" height="30" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${siteIndentedInner}\n        </svg>`,
+  `$1<svg width="24" height="24" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${siteIndentedInner}\n        </svg>`,
 );
 
 if (nextSite === siteSrc) {
@@ -82,9 +97,9 @@ if (nextSite === siteSrc) {
   console.log("[logo:sync] Updated site/index.html");
 }
 
-// 3. Update site/app.js (interactive preview brand svg)
+// 3. Update site/app.js interactive theme preview brand svg
 const appJsSrc = readFileSync(SITE_APP_JS, "utf8");
-const appIndentedInner = inner
+const appIndentedInner = previewThemedInner
   .split("\n")
   .map((line) => `            ${line.trim()}`)
   .join("\n");

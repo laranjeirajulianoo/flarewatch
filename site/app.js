@@ -240,15 +240,15 @@ pnpm run dev`,
       <div class="pv-topbar">
         <span class="pv-brand">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5.5" fill="#171A18" stroke="#2F3733" stroke-width="1"/>
-            <path d="M10.4 6.9L20.6 4.1V12.3L10.4 9.5Z" fill="#F26430" fill-opacity="0.22"/>
-            <path d="M10.4 7.5L20.6 5.6V10.8L10.4 8.9Z" fill="#F26430" fill-opacity="0.45"/>
-            <path d="M8.5 4.2L11.2 6.2H5.8L8.5 4.2Z" fill="#F2EFE9"/>
-            <rect x="6.5" y="6.8" width="4" height="2.8" rx="0.6" fill="#F26430"/>
-            <rect x="5.4" y="10.2" width="6.2" height="1.2" rx="0.6" fill="#F2EFE9"/>
-            <path d="M6.4 12H10.6L11.1 14.6H5.9L6.4 12Z" fill="#F2EFE9"/>
-            <path d="M5.7 15.7H11.3L11.8 18.4H5.2L5.7 15.7Z" fill="#F2EFE9"/>
-            <rect x="4" y="19.3" width="16" height="1.5" rx="0.75" fill="#34A89A"/>
+            <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5.5" fill="var(--pv-surface-subtle, #171A18)" stroke="#2F3733" stroke-width="1"/>
+            <path d="M10.4 6.9L20.6 4.1V12.3L10.4 9.5Z" fill="var(--pv-accent, #F26430)" fill-opacity="0.22"/>
+            <path d="M10.4 7.5L20.6 5.6V10.8L10.4 8.9Z" fill="var(--pv-accent, #F26430)" fill-opacity="0.45"/>
+            <path d="M8.5 4.2L11.2 6.2H5.8L8.5 4.2Z" fill="var(--pv-text, #F2EFE9)"/>
+            <rect x="6.5" y="6.8" width="4" height="2.8" rx="0.6" fill="var(--pv-accent, #F26430)"/>
+            <rect x="5.4" y="10.2" width="6.2" height="1.2" rx="0.6" fill="var(--pv-text, #F2EFE9)"/>
+            <path d="M6.4 12H10.6L11.1 14.6H5.9L6.4 12Z" fill="var(--pv-text, #F2EFE9)"/>
+            <path d="M5.7 15.7H11.3L11.8 18.4H5.2L5.7 15.7Z" fill="var(--pv-text, #F2EFE9)"/>
+            <rect x="4" y="19.3" width="16" height="1.5" rx="0.75" fill="var(--pv-teal, #34A89A)"/>
           </svg>
           <span>Acme Systems</span>
           <span class="pv-badge">Status</span>
