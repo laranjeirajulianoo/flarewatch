@@ -1,6 +1,6 @@
 # Hardened multi-stage standalone image for running FlareWatch outside Cloudflare
-# Zero runtime node_modules (~95 KB minified bundle + Node 22 built-in SQLite).
-FROM node:22-alpine AS builder
+# Zero runtime node_modules (~128 KB minified bundle + Node 24 LTS built-in SQLite).
+FROM node:24-alpine AS builder
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -8,7 +8,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm run build:node
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=8787

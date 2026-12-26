@@ -1,6 +1,6 @@
 # FlareWatch
 
-Zero-VPS, Cloudflare Free-Tier **Uptime, Heartbeat (Dead-Man's Switch) & SSL Expiry Monitor** with a built-in Web Admin UI, public status page, custom themes, and multi-channel webhook alerts. Runs from the same TypeScript codebase on **Cloudflare Workers + D1**, standalone **Node 22 + native SQLite**, or **Docker**.
+Zero-VPS, Cloudflare Free-Tier **Uptime, Heartbeat (Dead-Man's Switch) & SSL Expiry Monitor** with a built-in Web Admin UI, public status page, custom themes, and multi-channel webhook alerts. Runs from the same TypeScript codebase on **Cloudflare Workers + D1**, standalone **Node.js (22+ / 24 LTS) + native SQLite**, or **Docker**.
 
 ## Features
 
@@ -12,7 +12,7 @@ Zero-VPS, Cloudflare Free-Tier **Uptime, Heartbeat (Dead-Man's Switch) & SSL Exp
 
 ## Quickstart (Local Dev)
 
-Requires **Node 22+** and **pnpm 10+**.
+Requires **Node.js 22+** (Node 24 LTS recommended) and **pnpm 12+**.
 
 ```bash
 pnpm install
@@ -28,7 +28,7 @@ Open `http://localhost:8787/` (Public Status Page) and `http://localhost:8787/ad
 | Guide | What it covers |
 | :--- | :--- |
 | [Use Cases & Recipes](docs/USE_CASES.md) | Status pages, VPS "watch the watcher", cron heartbeats, SSL alerts |
-| [Deployment Guide](docs/DEPLOYMENT.md) | Cloudflare Workers Free Tier, standalone Node 22, Docker Compose |
+| [Deployment Guide](docs/DEPLOYMENT.md) | Cloudflare Workers Free Tier, standalone Node.js, Docker Compose |
 | [Admin Auth & Security](docs/SECURITY_AUTH.md) | Signed sessions, rate limiting, Cloudflare Access SSO, self-hosted proxies |
 | [Theming & Branding](docs/THEMING.md) | Built-in presets, validated JSON custom themes, logo & visibility options |
 | [Design System](DESIGN.md) | Visual tokens, WCAG AA contrast rules, typography, motion, accessibility |
