@@ -27,7 +27,7 @@
     "verify": "pnpm run typecheck && pnpm run lint && pnpm run arch:check && pnpm run deadcode && pnpm test"
   },
   "dependencies": {
-    "hono": "^4.7.0"
+    "hono": "^5.0.5"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
