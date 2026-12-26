@@ -1,8 +1,25 @@
-# Toudai
+<p align="center">
+  <img src="assets/brand/logo-mark.svg" width="76" height="76" alt="Toudai logo" />
+</p>
 
-Zero-VPS, Cloudflare Free-Tier **Uptime, Heartbeat (Dead-Man's Switch) & SSL Expiry Monitor** with a built-in Web Admin UI, public status page, custom themes, and multi-channel webhook alerts. Runs from the same TypeScript codebase on **Cloudflare Workers + D1**, standalone **Node.js 22+ (native SQLite)**, or **Docker**.
+<h1 align="center">Toudai</h1>
 
-**Interactive Overview & Live Theme Preview:** [laranjeirajulianoo.github.io/toudai](https://laranjeirajulianoo.github.io/toudai/)
+<p align="center">
+  Zero-VPS, Cloudflare Free-Tier <strong>Uptime, Heartbeat (Dead-Man's Switch) &amp; SSL Expiry Monitor</strong><br />
+  with a live Web Admin UI, public status page, custom themes, and multi-channel webhook alerts.
+</p>
+
+<p align="center">
+  <a href="https://laranjeirajulianoo.github.io/toudai/"><strong>Interactive Overview &amp; Theme Preview</strong></a> ·
+  <a href="docs/DEPLOYMENT.md">Deployment</a> ·
+  <a href="docs/THEMING.md">Theming</a> ·
+  <a href="docs/SECURITY_AUTH.md">Security</a> ·
+  <a href="LICENSE">MIT License</a>
+</p>
+
+---
+
+Runs from the same TypeScript codebase on **Cloudflare Workers + D1**, standalone **Node.js 22+ (native SQLite)**, or **Docker**.
 
 ## Features
 
@@ -33,6 +50,7 @@ Open `http://localhost:8787/` (Public Status Page) and `http://localhost:8787/ad
 | [Deployment Guide](docs/DEPLOYMENT.md) | Cloudflare Workers Free Tier, standalone Node.js, Docker Compose |
 | [Admin Auth & Security](docs/SECURITY_AUTH.md) | Signed sessions, rate limiting, Cloudflare Access SSO, self-hosted proxies |
 | [Theming & Branding](docs/THEMING.md) | Built-in presets, validated JSON custom themes, logo & visibility options |
+| [Brand & Logo Kit](assets/brand/README.md) | Official SVG mark, 24×24 vector grid, palette tokens, `pnpm run logo:sync` |
 | [Design System](DESIGN.md) | Visual tokens, WCAG AA contrast rules, typography, motion, accessibility |
 | [Architecture Decisions](docs/adr/) | ADRs explaining runtime, authentication, and theme engine trade-offs |
 | [Contributing](CONTRIBUTING.md) | Local workflow, architecture boundaries, PR checklist |

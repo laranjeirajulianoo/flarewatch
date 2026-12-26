@@ -1,6 +1,6 @@
 # Toudai (灯台) Brand & Logo Kit
 
-**Toudai** (*灯台*, Japanese for *lighthouse*) uses the **Instrument Panel** visual system defined in [DESIGN.md](../../DESIGN.md).
+**Toudai** (*灯台*, Japanese for *lighthouse*) uses the **Instrument Panel** visual system defined in [DESIGN.md](../../DESIGN.md). The default lighthouse mark in [`logo-mark.svg`](./logo-mark.svg) is adapted from [Phosphor Icons](https://phosphoricons.com/) (MIT License) in Toudai's Instrument palette.
 
 ## Palette Tokens (Instrument Theme)
 
