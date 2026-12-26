@@ -263,5 +263,14 @@ publicRoutes.post("/api/admin/login", async (c) => {
 publicRoutes.post("/api/admin/logout", (c) => {
   deleteCookie(c, COOKIE_NAME, { path: "/" });
   const isCfAccess = Boolean(c.req.header("cf-access-jwt-assertion"));
-  return c.json({ ok: true, redirect: isCfAccess ? "/cdn-cgi/access/logout" : null });
+  if (!isCfAccess) return c.json({ ok: true, redirect: null });
+
+  deleteCookie(c, "CF_Authorization", { path: "/" });
+  const team = c.env.CF_ACCESS_TEAM_DOMAIN?.trim()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/+$/, "");
+  if (!team) return c.json({ ok: true, redirect: "/cdn-cgi/access/logout" });
+
+  const returnTo = `${new URL(c.req.url).origin}/`;
+  return c.json({ ok: true, redirect: `https://${team}/cdn-cgi/access/logout?returnTo=${encodeURIComponent(returnTo)}` });
 });
