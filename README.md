@@ -6,9 +6,9 @@ Zero-VPS, Cloudflare Free-Tier **Uptime, Heartbeat (Dead-Man's Switch) & SSL Exp
 
 ## Features
 
-- **HTTP/HTTPS & Heartbeat Monitoring:** Poll endpoints on a schedule or receive dead-man's switch pings at `/api/ping/:token` for cron jobs, backups, and external servers.
+- **HTTP/HTTPS & Heartbeat Monitoring:** Poll endpoints on a schedule (with optional response keyword matching, custom auth headers, and anti-flapping failure threshold) or receive dead-man's switch pings at `/api/ping/:token`.
 - **SSL Certificate Alerts:** Tracks HTTPS certificate expiry via CT logs (cached 24h per domain) and alerts before certificates expire.
-- **Live Web Admin UI (`/admin`):** Manage monitors, Discord/Slack/generic webhook channels, branding, themes, and `/admin` link visibility directly in the database with zero redeploys.
+- **Live Web Admin UI (`/admin`):** Create/edit monitors without losing history, configure Discord, Slack, Telegram, ntfy.sh, or generic webhooks, customize branding/themes, and copy embeddable SVG status badges (`/badge/:id.svg`) with zero redeploys.
 - **Hardened Admin Auth:** HMAC-SHA256 signed cookies, per-IP brute-force rate limiting, and optional **Cloudflare Access (Zero Trust)** RS256 JWT SSO.
 - **Portable & Free-Tier Safe:** Bounded cron concurrency, 5s status micro-cache with single-flight coalescing, covering SQLite/D1 indexes, and a ~128 KB minified Node bundle.
 
