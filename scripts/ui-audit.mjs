@@ -76,7 +76,8 @@ try {
   await waitUp();
   await seed();
   const adminCookie = await getAdminCookie();
-  browser = await chromium.launch();
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
+  browser = await chromium.launch(executablePath ? { executablePath } : undefined);
   for (const vp of VIEWPORTS) {
     await audit(browser, "public", "/", null, vp);
     await audit(browser, "login", "/admin", null, vp);

@@ -56,11 +56,11 @@ const indentedInner = themedInner
 
 let nextShared = sharedSrc.replace(
   /const LOGO_SVG = `<svg[\s\S]*?<\/svg>`;/,
-  `const LOGO_SVG = \`<svg class="brand-logo" width="22" height="22" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${indentedInner}\n</svg>\`;`,
+  `const LOGO_SVG = \`<svg class="brand-logo" width="28" height="28" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${indentedInner}\n</svg>\`;`,
 );
 nextShared = nextShared.replace(
   /export const LOGO_SVG_SM = `<svg[\s\S]*?<\/svg>`;/,
-  `export const LOGO_SVG_SM = \`<svg width="14" height="14" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${indentedInner}\n</svg>\`;`,
+  `export const LOGO_SVG_SM = \`<svg width="18" height="18" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${indentedInner}\n</svg>\`;`,
 );
 nextShared = nextShared.replace(
   /const FAVICON_DATA =\s*"data:image\/svg\+xml," \+\s*encodeURIComponent\(\s*'[^']*',\s*\);/,
@@ -87,7 +87,7 @@ let nextSite = siteSrc.replace(
 );
 nextSite = nextSite.replace(
   /(<a class="brand"[^>]*>\s*)<svg[\s\S]*?<\/svg>/,
-  `$1<svg width="24" height="24" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${siteIndentedInner}\n        </svg>`,
+  `$1<svg width="30" height="30" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${siteIndentedInner}\n        </svg>`,
 );
 
 if (nextSite === siteSrc) {
@@ -106,7 +106,7 @@ const appIndentedInner = previewThemedInner
 
 const nextAppJs = appJsSrc.replace(
   /(<span class="pv-brand">\s*)<svg[\s\S]*?<\/svg>/,
-  `$1<svg width="24" height="24" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${appIndentedInner}\n          </svg>`,
+  `$1<svg width="28" height="28" viewBox="${viewBox}" fill="none" aria-hidden="true">\n${appIndentedInner}\n          </svg>`,
 );
 
 if (nextAppJs === appJsSrc) {

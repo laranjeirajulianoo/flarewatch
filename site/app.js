@@ -239,7 +239,7 @@ pnpm run dev`,
     previewCanvas.innerHTML = `<div class="pv-shell">
       <div class="pv-topbar">
         <span class="pv-brand">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5.5" fill="var(--pv-surface-subtle, #171A18)" stroke="#2F3733" stroke-width="1"/>
             <path d="M10.4 6.9L20.6 4.1V12.3L10.4 9.5Z" fill="var(--pv-accent, #F26430)" fill-opacity="0.22"/>
             <path d="M10.4 7.5L20.6 5.6V10.8L10.4 8.9Z" fill="var(--pv-accent, #F26430)" fill-opacity="0.45"/>
