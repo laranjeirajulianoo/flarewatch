@@ -2,7 +2,7 @@
 # Zero runtime node_modules (~128 KB minified bundle + Node.js LTS built-in SQLite).
 FROM node:26-alpine AS builder
 WORKDIR /app
-RUN corepack enable
+RUN npm install -g pnpm@12
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
