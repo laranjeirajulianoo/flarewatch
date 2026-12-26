@@ -16,7 +16,7 @@
 | `--teal` | `#14534b` | see `src/theme.ts` | focus ring, active nav |
 | `--up/--down/--warn` | per theme | per theme | status semantics (always paired with text/icon, never color alone) |
 
-Rules: every theme ships `bg/surface/text/text_secondary/accent/up/down` pairs that must pass WCAG AA (verified with `check_contrast.py`). `accent-fg` is derived, so custom/imported themes never produce unreadable buttons. `risograph` stays a local-only theme (gitignored), never an official preset.
+Rules: every theme ships `bg/surface/text/text_secondary/accent/up/down` pairs that must pass WCAG AA (verified with `check_contrast.py`). `accent-fg` is derived, so custom/imported themes never produce unreadable buttons. Private/local themes (`themes/*.local.json`) are gitignored and never shipped as official presets.
 
 ## Typography
 System UI stack (zero font requests, best LCP) + `ui-monospace` for tokens/URLs. `tabular-nums` on all metrics. Micro text >= 11px.
