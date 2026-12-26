@@ -216,6 +216,167 @@ async function handleStatusTransition(
   }
 }
 
+export interface SingleCheckOutcome {
+  status: "pending" | "up" | "down";
+  rawStatus: "up" | "down";
+  statusCode: number | null;
+  latencyMs: number | null;
+  error: string | null;
+  checkedAt: number;
+  sslChecked: boolean;
+}
+
+async function evaluateHttpMonitor(
+  env: Env,
+  monitor: MonitorRow,
+  nowMs: number,
+  fetchImpl: typeof fetch,
+  allowSslCheck: boolean,
+  sslWarnDays: number,
+): Promise<SingleCheckOutcome> {
+  const res = await performHttpCheck(monitor, fetchImpl, env);
+
+  let sslExpiresAt = monitor.ssl_expires_at;
+  let sslLastCheckedAt = monitor.ssl_last_checked_at;
+  let sslAlerted = monitor.ssl_alerted;
+  let sslChecked = false;
+
+  // Rate-limit SSL checks: 24h when known, 15m retry when previously unavailable
+  const sslCooldownMs = sslExpiresAt ? DAY_MS : SSL_RETRY_BACKOFF_MS;
+  if (
+    allowSslCheck &&
+    monitor.check_ssl === 1 &&
+    monitor.url?.startsWith("https://") &&
+    (!sslLastCheckedAt || nowMs - sslLastCheckedAt > sslCooldownMs)
+  ) {
+    sslChecked = true;
+    try {
+      const host = new URL(monitor.url).hostname;
+      const exp = await lookupSslExpiryMs(host, fetchImpl);
+      sslLastCheckedAt = nowMs;
+      if (exp !== null) {
+        sslExpiresAt = exp;
+        const daysLeft = Math.floor((exp - nowMs) / DAY_MS);
+        if (daysLeft <= sslWarnDays && sslAlerted === 0) {
+          sslAlerted = 1;
+          await dispatchAlert(env, {
+            monitorName: monitor.name,
+            monitorType: "http",
+            target: monitor.url,
+            event: "ssl_expiring",
+            reason: `SSL certificate expires in ${daysLeft} day(s) (${new Date(exp).toISOString().slice(0, 10)}).`,
+            timestampMs: nowMs,
+          });
+        } else if (daysLeft > sslWarnDays) {
+          sslAlerted = 0;
+        }
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+
+  const threshold = Math.min(Math.max(Number(monitor.failure_threshold ?? 2), 1), 10);
+  const nextConsecutiveFailures = res.status === "down" ? (monitor.consecutive_failures ?? 0) + 1 : 0;
+  const effectiveStatus: "pending" | "up" | "down" =
+    res.status === "up"
+      ? "up"
+      : nextConsecutiveFailures >= threshold
+        ? "down"
+        : monitor.status;
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE monitors
+       SET status = ?, consecutive_failures = ?, last_checked_at = ?, last_latency_ms = ?, last_error = ?,
+           ssl_expires_at = ?, ssl_last_checked_at = ?, ssl_alerted = ?, updated_at = ?
+       WHERE id = ?`,
+    ).bind(
+      effectiveStatus,
+      nextConsecutiveFailures,
+      nowMs,
+      res.latencyMs,
+      res.error,
+      sslExpiresAt,
+      sslLastCheckedAt,
+      sslAlerted,
+      nowMs,
+      monitor.id,
+    ),
+    env.DB.prepare(
+      `INSERT INTO check_logs (monitor_id, status, status_code, latency_ms, error, checked_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).bind(monitor.id, res.status, res.statusCode, res.latencyMs, res.error, nowMs),
+  ]);
+
+  if (effectiveStatus === "up" || effectiveStatus === "down") {
+    await handleStatusTransition(
+      env,
+      monitor,
+      effectiveStatus,
+      res.error || "Check failed",
+      res.latencyMs,
+      nowMs,
+    );
+  }
+
+  return {
+    status: effectiveStatus,
+    rawStatus: res.status,
+    statusCode: res.statusCode,
+    latencyMs: res.latencyMs,
+    error: res.error,
+    checkedAt: nowMs,
+    sslChecked,
+  };
+}
+
+export async function checkSingleMonitor(
+  env: Env,
+  monitor: MonitorRow,
+  nowMs = Date.now(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<SingleCheckOutcome> {
+  const sslWarnDays = Math.max(Number(env.SSL_WARN_DAYS || "14"), 1);
+  if (monitor.type === "http") {
+    return evaluateHttpMonitor(env, monitor, nowMs, fetchImpl, true, sslWarnDays);
+  }
+
+  if (isHeartbeatExpired(monitor, nowMs)) {
+    const reason = `Missed expected heartbeat (interval ${monitor.interval_sec}s + ${monitor.grace_sec}s grace).`;
+    if (monitor.status !== "down") {
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE monitors SET status = 'down', last_checked_at = ?, last_error = ?, updated_at = ? WHERE id = ?`,
+        ).bind(nowMs, reason, nowMs, monitor.id),
+        env.DB.prepare(
+          `INSERT INTO check_logs (monitor_id, status, error, checked_at) VALUES (?, 'down', ?, ?)`,
+        ).bind(monitor.id, reason, nowMs),
+      ]);
+      await handleStatusTransition(env, monitor, "down", reason, null, nowMs);
+    }
+    return {
+      status: "down",
+      rawStatus: "down",
+      statusCode: null,
+      latencyMs: null,
+      error: reason,
+      checkedAt: nowMs,
+      sslChecked: false,
+    };
+  }
+
+  return {
+    status: monitor.status,
+    rawStatus: monitor.status === "down" ? "down" : "up",
+    statusCode: null,
+    latencyMs: null,
+    error: monitor.last_error,
+    checkedAt: nowMs,
+    sslChecked: false,
+  };
+}
+
 export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: typeof fetch = fetch): Promise<{
   httpChecked: number;
   heartbeatsChecked: number;
@@ -248,91 +409,10 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     const batch = dueMonitors.slice(i, i + CONCURRENCY);
     await Promise.all(
       batch.map(async (monitor) => {
-        const res = await performHttpCheck(monitor, fetchImpl, env);
+        const allowSsl = sslChecked < 3;
+        const outcome = await evaluateHttpMonitor(env, monitor, nowMs, fetchImpl, allowSsl, sslWarnDays);
         httpChecked++;
-
-        let sslExpiresAt = monitor.ssl_expires_at;
-        let sslLastCheckedAt = monitor.ssl_last_checked_at;
-        let sslAlerted = monitor.ssl_alerted;
-
-        // Rate-limit SSL checks to max 3 per cron run: 24h when known, 15m retry when previously unavailable
-        const sslCooldownMs = sslExpiresAt ? DAY_MS : SSL_RETRY_BACKOFF_MS;
-        if (
-          monitor.check_ssl === 1 &&
-          monitor.url?.startsWith("https://") &&
-          sslChecked < 3 &&
-          (!sslLastCheckedAt || nowMs - sslLastCheckedAt > sslCooldownMs)
-        ) {
-          sslChecked++;
-          try {
-            const host = new URL(monitor.url).hostname;
-            const exp = await lookupSslExpiryMs(host, fetchImpl);
-            sslLastCheckedAt = nowMs;
-            if (exp !== null) {
-              sslExpiresAt = exp;
-              const daysLeft = Math.floor((exp - nowMs) / DAY_MS);
-              if (daysLeft <= sslWarnDays && sslAlerted === 0) {
-                sslAlerted = 1;
-                await dispatchAlert(env, {
-                  monitorName: monitor.name,
-                  monitorType: "http",
-                  target: monitor.url,
-                  event: "ssl_expiring",
-                  reason: `SSL certificate expires in ${daysLeft} day(s) (${new Date(exp).toISOString().slice(0, 10)}).`,
-                  timestampMs: nowMs,
-                });
-              } else if (daysLeft > sslWarnDays) {
-                sslAlerted = 0;
-              }
-            }
-          } catch {
-            // ignore invalid URL
-          }
-        }
-
-        const threshold = Math.min(Math.max(Number(monitor.failure_threshold ?? 2), 1), 10);
-        const nextConsecutiveFailures = res.status === "down" ? (monitor.consecutive_failures ?? 0) + 1 : 0;
-        const effectiveStatus: "pending" | "up" | "down" =
-          res.status === "up"
-            ? "up"
-            : nextConsecutiveFailures >= threshold
-              ? "down"
-              : monitor.status;
-
-        await env.DB.batch([
-          env.DB.prepare(
-            `UPDATE monitors
-             SET status = ?, consecutive_failures = ?, last_checked_at = ?, last_latency_ms = ?, last_error = ?,
-                 ssl_expires_at = ?, ssl_last_checked_at = ?, ssl_alerted = ?, updated_at = ?
-             WHERE id = ?`,
-          ).bind(
-            effectiveStatus,
-            nextConsecutiveFailures,
-            nowMs,
-            res.latencyMs,
-            res.error,
-            sslExpiresAt,
-            sslLastCheckedAt,
-            sslAlerted,
-            nowMs,
-            monitor.id,
-          ),
-          env.DB.prepare(
-            `INSERT INTO check_logs (monitor_id, status, status_code, latency_ms, error, checked_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-          ).bind(monitor.id, res.status, res.statusCode, res.latencyMs, res.error, nowMs),
-        ]);
-
-        if (effectiveStatus === "up" || effectiveStatus === "down") {
-          await handleStatusTransition(
-            env,
-            monitor,
-            effectiveStatus,
-            res.error || "Check failed",
-            res.latencyMs,
-            nowMs,
-          );
-        }
+        if (outcome.sslChecked) sslChecked++;
       }),
     );
   }

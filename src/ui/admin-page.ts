@@ -136,22 +136,102 @@ export function renderAdminPage(
           <input id="searchInput" type="search" placeholder="Filter monitors..." style="max-width:240px" oninput="onSearchInput()" />
         </div>
         <div class="panel">
-          <table class="tbl">
+          <table class="tbl monitors-tbl">
             <thead>
               <tr>
                 <th>Monitor</th>
                 <th>Type</th>
                 <th>Status</th>
-                <th>Cadence</th>
+                <th style="text-align:right">Uptime 24h</th>
+                <th style="text-align:right">Latency</th>
+                <th>SSL</th>
                 <th style="text-align:right">Actions</th>
               </tr>
             </thead>
             <tbody id="monitorsBody">
-              <tr><td colspan="5" style="color:var(--text-muted)">Loading...</td></tr>
+              <tr><td colspan="7" style="color:var(--text-secondary)">Loading...</td></tr>
             </tbody>
           </table>
         </div>
         <div id="monitorsPager" class="pager hidden"></div>
+      </section>
+
+      <section id="sec-monitor-detail" class="hidden" aria-live="polite">
+        <nav class="crumb" aria-label="Breadcrumb">
+          <button type="button" class="crumb-back" onclick="closeMonitorDetail()">${ICONS.arrowLeft}<span>Monitors</span></button>
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <span id="detailCrumbName">Monitor</span>
+        </nav>
+
+        <div class="detail-head">
+          <div class="detail-id">
+            <div class="detail-title-row">
+              <span id="detailStatusDot" class="dot"></span>
+              <h1 id="detailName">Monitor</h1>
+              <span id="detailStatusPill"></span>
+              <span id="detailVisibilityPill"></span>
+              <span id="detailTypePill"></span>
+            </div>
+            <div id="detailSub" class="detail-sub"></div>
+          </div>
+
+          <div class="detail-controls">
+            <div class="seg-tabs" role="group" aria-label="Time window">
+              <button class="seg-tab active" type="button" aria-pressed="true" data-window="24h" onclick="setDetailWindow('24h')">24h</button>
+              <button class="seg-tab" type="button" aria-pressed="false" data-window="7d" onclick="setDetailWindow('7d')">7d</button>
+              <button class="seg-tab" type="button" aria-pressed="false" data-window="30d" onclick="setDetailWindow('30d')">30d</button>
+            </div>
+            <div id="detailActions" class="detail-actions"></div>
+          </div>
+        </div>
+
+        <div id="detailDownBanner" class="down-banner hidden" role="alert"></div>
+
+        <div id="detailKpiGrid" class="kpi-grid"></div>
+
+        <div id="detailHeartbeatCurl" class="metric-panel hidden"></div>
+
+        <div id="detailAvailabilityPanel" class="metric-panel"></div>
+
+        <div id="detailLatencyPanel" class="metric-panel hidden"></div>
+
+        <div class="panel" style="margin-bottom:16px">
+          <div class="panel-head-bar">
+            <div>
+              <h2 id="detailLogsTitle">Recent Check Logs</h2>
+              <div id="detailLogsSub" class="panel-head-sub">Raw unsanitized responses · 30d retention</div>
+            </div>
+            <div class="seg-tabs" role="group" aria-label="Log filter">
+              <button class="seg-tab active" type="button" aria-pressed="true" id="logFilterAll" data-log-filter="all" onclick="setDetailLogFilter('all')">All</button>
+              <button class="seg-tab" type="button" aria-pressed="false" id="logFilterErrors" data-log-filter="errors" onclick="setDetailLogFilter('errors')">Errors only</button>
+            </div>
+          </div>
+          <table class="tbl logs-tbl">
+            <thead id="detailLogsThead">
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Status</th>
+                <th>HTTP</th>
+                <th style="text-align:right">Latency</th>
+                <th>Raw Error / Result</th>
+              </tr>
+            </thead>
+            <tbody id="detailLogsBody">
+              <tr><td colspan="5" style="color:var(--text-secondary)">Loading...</td></tr>
+            </tbody>
+          </table>
+          <div id="detailLogsPager" class="panel-pager hidden"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head-bar">
+            <h2 id="detailIncidentsTitle">Monitor Incidents · 90d history</h2>
+            <span id="detailIncidentsMeta" class="panel-head-sub num"></span>
+          </div>
+          <div id="detailIncidentsBody">
+            <div style="padding:16px;color:var(--text-secondary)">Loading...</div>
+          </div>
+        </div>
       </section>
 
       <section id="sec-incidents" class="hidden">

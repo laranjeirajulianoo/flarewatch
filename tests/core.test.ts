@@ -833,6 +833,199 @@ describe("admin inline script syntax safety", () => {
   });
 });
 
+describe("admin detailed metrics, logs & single-monitor check-now", () => {
+  const TOKEN = "metrics-test-secret-token";
+  const authHeaders = { Authorization: `Bearer ${TOKEN}` };
+
+  it("enriches /api/admin/monitors with uptime_24h and computes HTTP percentiles, MTTR, and conditional SSL (including private monitors)", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const now = Date.now();
+    const hourMs = 60 * 60 * 1000;
+    const dayMs = 24 * hourMs;
+    try {
+      await db
+        .prepare(
+          `INSERT INTO monitors (id, name, type, url, status, last_latency_ms, check_ssl, ssl_expires_at, ssl_last_checked_at, is_public, is_paused, created_at, updated_at)
+           VALUES ('m-priv-ssl', 'Internal API', 'http', 'https://internal.example.com/health', 'up', 120, 1, ?, ?, 0, 0, ?, ?)`,
+        )
+        .bind(now + 45 * dayMs, now - hourMs, now - 5 * dayMs, now)
+        .run();
+
+      await db
+        .prepare(
+          `INSERT INTO monitors (id, name, type, url, status, last_latency_ms, check_ssl, is_public, is_paused, created_at, updated_at)
+           VALUES ('m-no-ssl', 'Staging Edge', 'http', 'http://edge.example.com/ping', 'up', 35, 0, 0, 0, ?, ?)`,
+        )
+        .bind(now - 5 * dayMs, now)
+        .run();
+
+      const latencies = [50, 60, 70, 80, 90, 100, 110, 120, 400, 1000];
+      for (let i = 0; i < latencies.length; i++) {
+        const isDown = i >= 8;
+        await db
+          .prepare(
+            `INSERT INTO check_logs (monitor_id, status, status_code, latency_ms, error, checked_at)
+             VALUES ('m-priv-ssl', ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            isDown ? "down" : "up",
+            isDown ? 502 : 200,
+            latencies[i],
+            isDown ? "Expected HTTP 200, got 502" : null,
+            now - (10 - i) * 10 * 60 * 1000,
+          )
+          .run();
+      }
+
+      await db
+        .prepare(
+          `INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason)
+           VALUES ('m-priv-ssl', 'downtime', ?, ?, 'Expected HTTP 200, got 502')`,
+        )
+        .bind(now - 2 * hourMs, now - 2 * hourMs + 240_000)
+        .run();
+
+      const listRes = await app.fetch(new Request("http://localhost/api/admin/monitors", { headers: authHeaders }), {
+        DB: db,
+        ADMIN_TOKEN: TOKEN,
+      });
+      expect(listRes.status).toBe(200);
+      const listData = (await listRes.json()) as {
+        monitors: Array<{ id: string; uptime_24h: number | null; checks_24h: number; is_public: number }>;
+      };
+      const privRow = listData.monitors.find((m) => m.id === "m-priv-ssl");
+      expect(privRow?.is_public).toBe(0);
+      expect(privRow?.uptime_24h).toBe(80);
+      expect(privRow?.checks_24h).toBe(10);
+
+      const metRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors/m-priv-ssl/metrics?window=24h", { headers: authHeaders }),
+        { DB: db, ADMIN_TOKEN: TOKEN },
+      );
+      expect(metRes.status).toBe(200);
+      const met = (await metRes.json()) as {
+        window: { key: string; bucket_count: number };
+        summary: { uptime_pct: number; total_checks: number; down_checks: number; incidents_count: number; mttr_ms: number | null; downtime_ms: number };
+        latency: { avg_ms: number; p50_ms: number; p95_ms: number; p99_ms: number } | null;
+        ssl: { days_left: number | null; status: string } | null;
+        buckets: Array<{ status: string }>;
+        incidents: Array<{ reason: string; duration_ms: number }>;
+      };
+      expect(met.window.key).toBe("24h");
+      expect(met.window.bucket_count).toBe(48);
+      expect(met.buckets).toHaveLength(48);
+      expect(met.summary.uptime_pct).toBe(80);
+      expect(met.summary.total_checks).toBe(10);
+      expect(met.summary.down_checks).toBe(2);
+      expect(met.summary.incidents_count).toBe(1);
+      expect(met.summary.mttr_ms).toBe(240_000);
+      expect(met.summary.downtime_ms).toBe(240_000);
+      expect(met.latency).toEqual({ avg_ms: 208, p50_ms: 90, p95_ms: 1000, p99_ms: 1000 });
+      expect(met.ssl?.status).toBe("ok");
+      expect(met.ssl?.days_left).toBeGreaterThanOrEqual(44);
+      expect(met.incidents[0]?.reason).toBe("Expected HTTP 200, got 502");
+
+      const noSslRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors/m-no-ssl/metrics?window=7d", { headers: authHeaders }),
+        { DB: db, ADMIN_TOKEN: TOKEN },
+      );
+      expect(noSslRes.status).toBe(200);
+      const noSsl = (await noSslRes.json()) as {
+        window: { key: string; bucket_count: number };
+        ssl: unknown;
+        buckets: unknown[];
+      };
+      expect(noSsl.window.key).toBe("7d");
+      expect(noSsl.buckets).toHaveLength(42);
+      expect(noSsl.ssl).toBeNull();
+
+      const errLogsRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors/m-priv-ssl/logs?filter=errors&page=1&limit=1", { headers: authHeaders }),
+        { DB: db, ADMIN_TOKEN: TOKEN },
+      );
+      expect(errLogsRes.status).toBe(200);
+      const errLogs = (await errLogsRes.json()) as {
+        total: number;
+        total_all: number;
+        total_errors: number;
+        totalPages: number;
+        logs: Array<{ status: string; status_code: number | null; error: string | null }>;
+      };
+      expect(errLogs.total_all).toBe(10);
+      expect(errLogs.total_errors).toBe(2);
+      expect(errLogs.total).toBe(2);
+      expect(errLogs.totalPages).toBe(2);
+      expect(errLogs.logs).toHaveLength(1);
+      expect(errLogs.logs[0]?.status).toBe("down");
+      expect(errLogs.logs[0]?.status_code).toBe(502);
+      expect(errLogs.logs[0]?.error).toBe("Expected HTTP 200, got 502");
+    } finally {
+      close();
+    }
+  });
+
+  it("returns Heartbeat cadence metrics without latency/SSL and supports single-monitor check-now", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const now = Date.now();
+    try {
+      await db
+        .prepare(
+          `INSERT INTO monitors (id, name, type, interval_sec, grace_sec, ping_token, check_ssl, is_public, is_paused, status, last_ping_at, created_at, updated_at)
+           VALUES ('m-hb', 'Nightly Backup', 'heartbeat', 60, 30, 'tok-hb-1234', 0, 0, 0, 'up', ?, ?, ?)`,
+        )
+        .bind(now - 300_000, now - 600_000, now - 300_000)
+        .run();
+
+      await db
+        .prepare("INSERT INTO check_logs (monitor_id, status, checked_at) VALUES ('m-hb', 'up', ?)")
+        .bind(now - 300_000)
+        .run();
+
+      const checkRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors/m-hb/check-now", { method: "POST", headers: authHeaders }),
+        { DB: db, ADMIN_TOKEN: TOKEN },
+      );
+      expect(checkRes.status).toBe(200);
+      const checkData = (await checkRes.json()) as { ok: boolean; status: string; error: string | null };
+      expect(checkData.ok).toBe(true);
+      expect(checkData.status).toBe("down");
+      expect(checkData.error).toContain("Missed expected heartbeat");
+
+      const metRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors/m-hb/metrics?window=30d", { headers: authHeaders }),
+        { DB: db, ADMIN_TOKEN: TOKEN },
+      );
+      expect(metRes.status).toBe(200);
+      const met = (await metRes.json()) as {
+        window: { key: string; bucket_count: number };
+        latency: unknown;
+        ssl: unknown;
+        heartbeat: { interval_sec: number; grace_sec: number; deadline_sec: number; ping_token: string; on_time_checks: number; missed_checks: number } | null;
+      };
+      expect(met.window.key).toBe("30d");
+      expect(met.window.bucket_count).toBe(30);
+      expect(met.latency).toBeNull();
+      expect(met.ssl).toBeNull();
+      expect(met.heartbeat).toMatchObject({
+        interval_sec: 60,
+        grace_sec: 30,
+        deadline_sec: 90,
+        ping_token: "tok-hb-1234",
+        on_time_checks: 1,
+        missed_checks: 1,
+      });
+
+      const missing = await app.fetch(
+        new Request("http://localhost/api/admin/monitors/does-not-exist/metrics", { headers: authHeaders }),
+        { DB: db, ADMIN_TOKEN: TOKEN },
+      );
+      expect(missing.status).toBe(404);
+    } finally {
+      close();
+    }
+  });
+});
+
 
 
 

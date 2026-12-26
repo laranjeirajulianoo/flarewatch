@@ -8,47 +8,116 @@
     {
       id: "api",
       name: "Core API Gateway",
-      type: "HTTPS",
+      type: "HTTP",
+      isPublic: true,
+      checkSsl: true,
       target: "https://api.example.com/health",
       status: "up",
-      statusLabel: "Operational",
-      uptime: "99.98%",
-      latency: "42 ms",
-      p95: "68 ms",
-      ssl: "64 days left",
+      statusLabel: "Up",
+      uptime: "99.94%",
+      latency: "94 ms",
+      p95: "142 ms",
+      ssl: "64d",
+      sslStatus: "up",
+      sslExp: "2027-02-28",
       interval: "60s",
-      bars: Array.from({ length: 45 }, (_, i) => (i === 18 ? "warn" : "up")),
-      spark: [44, 41, 46, 39, 43, 52, 48, 41, 40, 45, 42, 43],
+      bars: Array.from({ length: 45 }, (_, i) => (i === 33 ? "down" : i === 32 ? "warn" : "up")),
+      spark: [88, 92, 95, 86, 91, 98, 94, 89, 240, 142, 92, 94],
+      windows: {
+        "24h": { uptime: "99.94%", downtime: "51s downtime · 1,440 checks", p95: "142 ms", latMeta: "Avg 98 · P50 86 · P99 248 ms", incs: "1 incident", mttr: "MTTR 4m 12s · 0 open", failIdx: 8 },
+        "7d":  { uptime: "99.91%", downtime: "9m 04s downtime · 10,080 checks", p95: "158 ms", latMeta: "Avg 104 · P50 90 · P99 290 ms", incs: "2 incidents", mttr: "MTTR 4m 32s · 0 open", failIdx: 6 },
+        "30d": { uptime: "99.96%", downtime: "17m 18s downtime · 43,200 checks", p95: "149 ms", latMeta: "Avg 99 · P50 88 · P99 275 ms", incs: "3 incidents", mttr: "MTTR 5m 46s · 0 open", failIdx: 4 },
+      },
+      logs: [
+        { t: "22:44:02 UTC", status: "up",   code: "200", lat: "94 ms",    err: "OK — keyword matched" },
+        { t: "22:43:02 UTC", status: "up",   code: "200", lat: "88 ms",    err: "OK — keyword matched" },
+        { t: "18:15:02 UTC", status: "down", code: "ERR", lat: "8,000 ms", err: "Timed out after 8000ms" },
+        { t: "18:14:02 UTC", status: "down", code: "502", lat: "1,412 ms", err: "Expected HTTP 200, got 502" },
+      ],
     },
     {
-      id: "web",
-      name: "Public Web App",
-      type: "HTTPS",
-      target: "https://app.example.com",
+      id: "billing",
+      name: "Billing Worker",
+      type: "HTTP",
+      isPublic: false,
+      checkSsl: true,
+      target: "https://billing.internal/healthz",
       status: "up",
-      statusLabel: "Operational",
+      statusLabel: "Up",
       uptime: "100.0%",
-      latency: "118 ms",
-      p95: "154 ms",
-      ssl: "19 days left",
+      latency: "41 ms",
+      p95: "58 ms",
+      ssl: "9d",
+      sslStatus: "warn",
+      sslExp: "2027-01-04",
       interval: "60s",
       bars: Array.from({ length: 45 }, () => "up"),
-      spark: [115, 122, 119, 110, 116, 124, 121, 114, 117, 120, 116, 118],
+      spark: [42, 39, 44, 41, 40, 45, 43, 38, 41, 42, 40, 41],
+      windows: {
+        "24h": { uptime: "100.0%", downtime: "0s downtime · 1,440 checks", p95: "58 ms", latMeta: "Avg 41 · P50 40 · P99 74 ms", incs: "0 incidents", mttr: "MTTR n/a · 0 open", failIdx: -1 },
+        "7d":  { uptime: "99.99%", downtime: "48s downtime · 10,080 checks", p95: "62 ms", latMeta: "Avg 43 · P50 41 · P99 88 ms", incs: "1 incident", mttr: "MTTR 48s · 0 open", failIdx: -1 },
+        "30d": { uptime: "99.98%", downtime: "8m 12s downtime · 43,200 checks", p95: "64 ms", latMeta: "Avg 44 · P50 42 · P99 95 ms", incs: "1 incident", mttr: "MTTR 8m 12s · 0 open", failIdx: -1 },
+      },
+      logs: [
+        { t: "22:44:02 UTC", status: "up", code: "200", lat: "41 ms", err: "OK" },
+        { t: "22:43:02 UTC", status: "up", code: "200", lat: "39 ms", err: "OK" },
+      ],
+    },
+    {
+      id: "edge",
+      name: "Staging Edge Proxy",
+      type: "HTTP",
+      isPublic: false,
+      checkSsl: false,
+      target: "http://edge-stg.internal:8080/ping",
+      status: "up",
+      statusLabel: "Up",
+      uptime: "99.80%",
+      latency: "28 ms",
+      p95: "39 ms",
+      ssl: null,
+      sslStatus: null,
+      sslExp: null,
+      interval: "60s",
+      bars: Array.from({ length: 45 }, (_, i) => (i === 19 ? "down" : "up")),
+      spark: [27, 29, 26, 28, 31, 27, 68, 29, 27, 28, 26, 28],
+      windows: {
+        "24h": { uptime: "99.80%", downtime: "2m 50s downtime · 1,440 checks", p95: "39 ms", latMeta: "Avg 28 · P50 26 · P99 61 ms", incs: "1 incident", mttr: "MTTR 2m 50s · 0 open", failIdx: 6 },
+        "7d":  { uptime: "99.85%", downtime: "15m 02s downtime · 10,080 checks", p95: "44 ms", latMeta: "Avg 29 · P50 27 · P99 72 ms", incs: "1 incident", mttr: "MTTR 15m 02s · 0 open", failIdx: 6 },
+        "30d": { uptime: "99.92%", downtime: "34m 10s downtime · 43,200 checks", p95: "41 ms", latMeta: "Avg 28 · P50 27 · P99 68 ms", incs: "2 incidents", mttr: "MTTR 17m 05s · 0 open", failIdx: 6 },
+      },
+      logs: [
+        { t: "22:44:02 UTC", status: "up",   code: "200", lat: "28 ms",  err: "OK" },
+        { t: "14:12:02 UTC", status: "down", code: "503", lat: "614 ms", err: "Expected HTTP 200, got 503" },
+      ],
     },
     {
       id: "backup",
       name: "Nightly Postgres Backup",
       type: "Heartbeat",
-      target: "/api/ping/hb_9f3a...c21e",
+      isPublic: false,
+      checkSsl: false,
+      target: "https://status.example.com/api/ping/hb_9f3a...",
       status: "up",
-      statusLabel: "Healthy",
-      uptime: "99.40%",
-      latency: "Last ping 4h ago",
-      p95: "Grace 25h",
-      ssl: "N/A",
-      interval: "24h",
-      bars: Array.from({ length: 45 }, (_, i) => (i === 9 ? "down" : "up")),
-      spark: [30, 31, 30, 32, 30, 29, 31, 30, 31, 30, 30, 31],
+      statusLabel: "Up",
+      uptime: "96.67%",
+      latency: "ping 4m ago",
+      p95: "Grace 15m",
+      ssl: null,
+      sslStatus: null,
+      sslExp: null,
+      interval: "24h + 15m",
+      bars: Array.from({ length: 30 }, (_, i) => (i === 21 ? "down" : i === 13 ? "warn" : "teal")),
+      spark: [],
+      windows: {
+        "24h": { uptime: "100.0%", downtime: "0 missed · 1 / 1 on time", p95: "24h + 15m", latMeta: "Interval 86,400s · Grace 900s", incs: "4m ago", mttr: "Next due in 23h 56m", failIdx: -1 },
+        "7d":  { uptime: "100.0%", downtime: "0 missed · 7 / 7 on time", p95: "24h + 15m", latMeta: "Interval 86,400s · Grace 900s", incs: "4m ago", mttr: "Next due in 23h 56m", failIdx: -1 },
+        "30d": { uptime: "96.67%", downtime: "1 missed · 29 / 30 on time", p95: "24h + 15m", latMeta: "Interval 86,400s · Grace 900s", incs: "4m ago", mttr: "Next due in 23h 56m", failIdx: -1 },
+      },
+      logs: [
+        { t: "22:40:10 UTC", status: "up",   code: "PING", lat: "", err: "Heartbeat received on schedule" },
+        { t: "Dec 19 22:58", status: "down", code: "PING", lat: "", err: "Missed expected heartbeat (86400s + 900s grace)" },
+      ],
     },
   ];
 
@@ -72,7 +141,7 @@ ADMIN_TOKEN="$(openssl rand -base64 36)" docker compose up -d --build
 # Open http://localhost:8787/ and http://localhost:8787/admin`,
     },
     node: {
-      note: "Zero external database required. Uses Node.js 22.13+ built-in node:sqlite and a ~128 KB bundle.",
+      note: "Zero external database required. Uses Node.js 22.13+ built-in node:sqlite and a ~200 KB bundle.",
       code: `git clone https://github.com/laranjeirajulianoo/toudai.git
 cd toudai
 pnpm install
@@ -94,6 +163,9 @@ pnpm run dev`,
   let activeMode = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
   let activeView = "status";
   let openServiceId = "api";
+  let adminMonitorId = null;
+  let adminWindow = "24h";
+  let adminLogFilter = "all";
   let activeDeploy = "cloudflare";
 
   const presetStrip = document.getElementById("preset-strip");
@@ -119,6 +191,7 @@ pnpm run dev`,
   });
 
   function buildSparkline(points) {
+    if (!points || points.length < 2) return "";
     const min = Math.min(...points);
     const max = Math.max(...points);
     const span = max - min || 1;
@@ -132,6 +205,33 @@ pnpm run dev`,
 
     return `<svg class="pv-spark" viewBox="0 0 220 32" fill="none" aria-hidden="true">
       <polyline points="${coords}" stroke="var(--pv-teal)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>`;
+  }
+
+  function buildDetailLatencyChart(points, failIdx) {
+    const W = 640;
+    const H = 92;
+    const maxVal = Math.max(...points, 80) * 1.15;
+    const pts = points.map((v, i) => {
+      const x = 8 + (i / (points.length - 1)) * (W - 16);
+      const y = H - 10 - (v / maxVal) * (H - 22);
+      return { x, y };
+    });
+    const line = "M " + pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" L ");
+    const area = `${line} L ${(W - 8).toFixed(1)},${H - 10} L 8,${H - 10} Z`;
+    const p95Y = (H - 10 - 0.62 * (H - 22)).toFixed(1);
+    const dot =
+      failIdx >= 0 && pts[failIdx]
+        ? `<circle cx="${pts[failIdx].x.toFixed(1)}" cy="${pts[failIdx].y.toFixed(1)}" r="4" fill="var(--pv-down)" />`
+        : "";
+    return `<svg class="pv-lat-svg" viewBox="0 0 ${W} ${H}" fill="none" aria-hidden="true">
+      <line x1="8" y1="16" x2="${W - 8}" y2="16" stroke="var(--pv-border)" stroke-width="1" />
+      <line x1="8" y1="49" x2="${W - 8}" y2="49" stroke="var(--pv-border)" stroke-width="1" />
+      <line x1="8" y1="${H - 10}" x2="${W - 8}" y2="${H - 10}" stroke="var(--pv-border)" stroke-width="1" />
+      <line x1="8" y1="${p95Y}" x2="${W - 8}" y2="${p95Y}" stroke="var(--pv-accent)" stroke-width="1.2" stroke-dasharray="4 4" />
+      <path d="${area}" fill="color-mix(in srgb, var(--pv-teal) 14%, transparent)" />
+      <path d="${line}" stroke="var(--pv-teal)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+      ${dot}
     </svg>`;
   }
 
@@ -161,8 +261,13 @@ pnpm run dev`,
 
     const modeLabel = isDarkOnly ? "Dark-only" : effectiveMode === "dark" ? "Dark" : "Light";
     windowThemeNote.textContent = `${theme.name} · ${modeLabel}`;
-    windowUrl.textContent =
-      activeView === "admin" ? "https://status.example.com/admin" : "https://status.example.com/";
+    if (activeView === "admin") {
+      windowUrl.textContent = adminMonitorId
+        ? `https://status.example.com/admin#monitor/${adminMonitorId}`
+        : "https://status.example.com/admin";
+    } else {
+      windowUrl.textContent = "https://status.example.com/";
+    }
   }
 
   function renderPresetButtons() {
@@ -195,10 +300,11 @@ pnpm run dev`,
   }
 
   function renderStatusPreview() {
-    const rowsHtml = SERVICES.map((svc) => {
+    const publicServices = SERVICES.filter((s) => s.isPublic || s.id === "backup");
+    const rowsHtml = publicServices.map((svc) => {
       const isOpen = svc.id === openServiceId;
       const barsHtml = svc.bars
-        .map((state) => `<span class="pv-bar ${state}"></span>`)
+        .map((state) => `<span class="pv-bar ${state === "teal" ? "up" : state}"></span>`)
         .join("");
       return `<div class="pv-svc${isOpen ? " open" : ""}" data-svc="${svc.id}">
         <button class="pv-svc-head" type="button" aria-expanded="${isOpen}">
@@ -226,10 +332,7 @@ pnpm run dev`,
               <span class="pv-stat-k">p95 / Window</span>
               <span class="pv-stat-v">${svc.p95}</span>
             </div>
-            <div>
-              <span class="pv-stat-k">SSL Cert</span>
-              <span class="pv-stat-v">${svc.ssl}</span>
-            </div>
+            ${svc.ssl ? `<div><span class="pv-stat-k">SSL Cert</span><span class="pv-stat-v">${svc.ssl} left</span></div>` : ""}
           </div>
           ${buildSparkline(svc.spark)}
         </div>
@@ -262,11 +365,11 @@ pnpm run dev`,
             <span class="pv-dot up" aria-hidden="true"></span>
             All Systems Operational
           </h3>
-          <span class="pv-pill up">3 / 3 healthy</span>
+          <span class="pv-pill up">2 / 2 public healthy</span>
         </div>
         <div class="pv-verdict-meta num">
-          <span>Monitors: <strong>3 active</strong></span>
-          <span>Avg latency: <strong>80 ms</strong></span>
+          <span>Public monitors: <strong>2 active</strong></span>
+          <span>Avg latency: <strong>94 ms</strong></span>
           <span>Last check: <strong>12s ago</strong></span>
         </div>
       </div>
@@ -287,44 +390,213 @@ pnpm run dev`,
     });
   }
 
+  function renderAdminDetailPreview(svc) {
+    const isHb = svc.type === "Heartbeat";
+    const w = svc.windows[adminWindow] || svc.windows["24h"];
+    const filteredLogs = adminLogFilter === "errors" ? svc.logs.filter((l) => l.status === "down") : svc.logs;
+    const errCount = svc.logs.filter((l) => l.status === "down").length;
+
+    const kpis = isHb
+      ? `
+        <div class="pv-kpi">
+          <div class="pv-kpi-top"><span class="pv-kpi-k">On-Time · ${adminWindow}</span></div>
+          <div class="pv-kpi-v num">${w.uptime}</div>
+          <div class="pv-kpi-m num">${w.downtime}</div>
+        </div>
+        <div class="pv-kpi">
+          <div class="pv-kpi-top"><span class="pv-kpi-k">Cadence + Grace</span></div>
+          <div class="pv-kpi-v num">${w.p95}</div>
+          <div class="pv-kpi-m num">${w.latMeta}</div>
+        </div>
+        <div class="pv-kpi">
+          <div class="pv-kpi-top"><span class="pv-kpi-k">Last Check-in</span></div>
+          <div class="pv-kpi-v num">${w.incs}</div>
+          <div class="pv-kpi-m num">${w.mttr}</div>
+        </div>`
+      : `
+        <div class="pv-kpi">
+          <div class="pv-kpi-top"><span class="pv-kpi-k">Uptime · ${adminWindow}</span></div>
+          <div class="pv-kpi-v num">${w.uptime}</div>
+          <div class="pv-kpi-m num">${w.downtime}</div>
+        </div>
+        <div class="pv-kpi">
+          <div class="pv-kpi-top"><span class="pv-kpi-k">Latency · P95</span></div>
+          <div class="pv-kpi-v num">${w.p95}</div>
+          <div class="pv-kpi-m num">${w.latMeta}</div>
+        </div>
+        <div class="pv-kpi">
+          <div class="pv-kpi-top"><span class="pv-kpi-k">Incidents &amp; MTTR</span></div>
+          <div class="pv-kpi-v num">${w.incs}</div>
+          <div class="pv-kpi-m num">${w.mttr}</div>
+        </div>
+        ${
+          svc.checkSsl && svc.ssl
+            ? `<div class="pv-kpi">
+                <div class="pv-kpi-top"><span class="pv-kpi-k">SSL Certificate</span></div>
+                <div class="pv-kpi-v num">${svc.ssl}</div>
+                <div class="pv-kpi-m num">Exp. ${svc.sslExp}</div>
+              </div>`
+            : ""
+        }`;
+
+    const barsHtml = svc.bars.map((st) => `<span class="pv-avail-bar ${st}"></span>`).join("");
+    const hbCurlHtml = isHb
+      ? `<div class="pv-card">
+          <div class="pv-card-head"><span>Heartbeat Ping Command</span><span class="pv-card-sub">GET or POST resets deadline</span></div>
+          <div class="pv-curl-box mono"><span>curl -fsS -m 10 ${svc.target}</span></div>
+        </div>`
+      : "";
+    const latChartHtml = !isHb
+      ? `<div class="pv-card">
+          <div class="pv-card-head">
+            <span>Response Latency (ms)</span>
+            <span class="pv-card-sub mono">— Latency &nbsp; ⋯ P95 ${w.p95}</span>
+          </div>
+          ${buildDetailLatencyChart(svc.spark, w.failIdx)}
+        </div>`
+      : "";
+
+    const logRows = filteredLogs.length
+      ? filteredLogs
+          .map(
+            (l) => `<tr>
+              <td class="mono num" style="color:var(--pv-text-secondary)">${l.t}</td>
+              <td><span class="pv-code-pill ${l.status} mono">${l.code}</span></td>
+              <td class="mono num" style="text-align:right">${l.lat}</td>
+              <td class="${l.status === "down" ? "pv-err-txt mono" : ""}">${l.err}</td>
+            </tr>`,
+          )
+          .join("")
+      : `<tr><td colspan="4" style="color:var(--pv-text-secondary)">No errors in this sample window.</td></tr>`;
+
+    return `
+      <div class="pv-crumb">
+        <button type="button" class="pv-crumb-back" id="pv-back-btn">← Monitors</button>
+        <span>/</span>
+        <span>${svc.name}</span>
+      </div>
+      <div class="pv-detail-head">
+        <div>
+          <div class="pv-detail-title">
+            <span class="pv-dot ${svc.status}" aria-hidden="true"></span>
+            <h3>${svc.name}</h3>
+            ${svc.isPublic ? '<span class="pv-badge">Public</span>' : '<span class="pv-private-badge">Private</span>'}
+            <span class="pv-svc-type mono">${svc.type.toUpperCase()}</span>
+          </div>
+          <div class="pv-detail-sub mono">${svc.target}</div>
+        </div>
+        <div class="pv-seg" role="group" aria-label="Preview time window">
+          ${["24h", "7d", "30d"]
+            .map((wk) => `<button type="button" class="pv-seg-btn${adminWindow === wk ? " active" : ""}" data-pv-win="${wk}">${wk}</button>`)
+            .join("")}
+        </div>
+      </div>
+      <div class="pv-kpi-grid">${kpis}</div>
+      ${hbCurlHtml}
+      <div class="pv-card">
+        <div class="pv-card-head">
+          <span>${isHb ? "Check-in Regularity" : "Availability Strip"} · ${adminWindow}</span>
+          <span class="pv-card-sub mono num">${w.uptime}</span>
+        </div>
+        <div class="pv-avail-bars">${barsHtml}</div>
+      </div>
+      ${latChartHtml}
+      <div class="pv-card" style="padding:0;overflow:hidden;margin-bottom:0">
+        <div class="pv-card-head" style="padding:10px 12px;margin:0;border-bottom:1px solid var(--pv-border)">
+          <span>Recent Check Logs (raw)</span>
+          <div class="pv-seg" role="group" aria-label="Preview log filter">
+            <button type="button" class="pv-seg-btn${adminLogFilter === "all" ? " active" : ""}" data-pv-log="all">All (${svc.logs.length})</button>
+            <button type="button" class="pv-seg-btn${adminLogFilter === "errors" ? " active" : ""}" data-pv-log="errors">Errors (${errCount})</button>
+          </div>
+        </div>
+        <table class="pv-table" style="border:none;border-radius:0">
+          <tbody>${logRows}</tbody>
+        </table>
+      </div>`;
+  }
+
   function renderAdminPreview() {
-    const tableRows = SERVICES.map(
-      (svc) => `<tr>
-        <td>
-          <strong>${svc.name}</strong>
-          <span class="pv-url-sub mono">${svc.target}</span>
-        </td>
-        <td><span class="pv-svc-type mono">${svc.type}</span></td>
-        <td class="num">${svc.interval}</td>
-        <td><span class="pv-pill ${svc.status}"><span class="pv-dot ${svc.status}"></span>${svc.statusLabel}</span></td>
-      </tr>`
-    ).join("");
+    const activeSvc = adminMonitorId ? SERVICES.find((s) => s.id === adminMonitorId) : null;
+    const mainHtml = activeSvc
+      ? renderAdminDetailPreview(activeSvc)
+      : (() => {
+          const tableRows = SERVICES.map(
+            (svc) => `<tr class="pv-row-click" data-open-mon="${svc.id}">
+              <td>
+                <div class="pv-mon-name-row">
+                  <button type="button" class="pv-mon-open" data-open-mon="${svc.id}">${svc.name}</button>
+                  ${svc.isPublic ? "" : '<span class="pv-private-badge">Private</span>'}
+                </div>
+                <span class="pv-url-sub mono">${svc.target}</span>
+              </td>
+              <td><span class="pv-svc-type mono">${svc.type.toUpperCase()}</span></td>
+              <td><span class="pv-pill ${svc.status}"><span class="pv-dot ${svc.status}"></span>${svc.statusLabel}</span></td>
+              <td class="num mono" style="text-align:right">${svc.uptime}</td>
+              <td class="num mono" style="text-align:right;color:var(--pv-text-secondary)">${svc.latency}</td>
+              <td>${svc.ssl ? `<span class="pv-ssl-badge ${svc.sslStatus} mono num">${svc.ssl}</span>` : ""}</td>
+            </tr>`,
+          ).join("");
+
+          return `
+            <div class="pv-admin-head">
+              <div>
+                <h3>Monitors</h3>
+                <span class="pv-url-sub">Click any row to inspect 24h/7d/30d metrics &amp; raw check logs</span>
+              </div>
+              <span class="pv-btn-accent">+ New Monitor</span>
+            </div>
+            <table class="pv-table">
+              <thead>
+                <tr>
+                  <th>Monitor</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th style="text-align:right">Uptime 24h</th>
+                  <th style="text-align:right">Latency</th>
+                  <th>SSL</th>
+                </tr>
+              </thead>
+              <tbody>${tableRows}</tbody>
+            </table>`;
+        })();
 
     previewCanvas.innerHTML = `<div class="pv-admin">
       <aside class="pv-sidebar" aria-label="Admin navigation preview">
-        <div class="pv-side-item active"><span>Monitors</span><span class="pv-side-count num">3</span></div>
-        <div class="pv-side-item"><span>Incidents</span><span class="pv-side-count num">0</span></div>
+        <div class="pv-side-item active"><span>Monitors</span><span class="pv-side-count num">${SERVICES.length}</span></div>
+        <div class="pv-side-item"><span>Incidents</span><span class="pv-side-count num">1</span></div>
         <div class="pv-side-item"><span>Alert Channels</span><span class="pv-side-count num">2</span></div>
-        <div class="pv-side-item"><span>Themes &amp; Brand</span></div>
+        <div class="pv-side-item"><span>Appearance</span></div>
       </aside>
-      <div class="pv-admin-main">
-        <div class="pv-admin-head">
-          <h3>Monitors</h3>
-          <span class="pv-btn-accent">+ New Monitor</span>
-        </div>
-        <table class="pv-table">
-          <thead>
-            <tr>
-              <th>Service</th>
-              <th>Type</th>
-              <th>Cadence</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>${tableRows}</tbody>
-        </table>
-      </div>
+      <div class="pv-admin-main">${mainHtml}</div>
     </div>`;
+
+    previewCanvas.querySelectorAll("[data-open-mon]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        adminMonitorId = el.dataset.openMon;
+        adminLogFilter = "all";
+        renderPreview();
+      });
+    });
+    const backBtn = previewCanvas.querySelector("#pv-back-btn");
+    if (backBtn) {
+      backBtn.addEventListener("click", () => {
+        adminMonitorId = null;
+        renderPreview();
+      });
+    }
+    previewCanvas.querySelectorAll("[data-pv-win]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminWindow = btn.dataset.pvWin;
+        renderPreview();
+      });
+    });
+    previewCanvas.querySelectorAll("[data-pv-log]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminLogFilter = btn.dataset.pvLog;
+        renderPreview();
+      });
+    });
   }
 
   function renderPreview() {
