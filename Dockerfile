@@ -1,6 +1,6 @@
 # Hardened multi-stage standalone image for running Toudai outside Cloudflare
-# Zero runtime node_modules (~128 KB minified bundle + Node.js LTS built-in SQLite).
-FROM node:26-alpine AS builder
+# Zero runtime node_modules (minified pure-JS bundle + Node.js built-in SQLite).
+FROM --platform=$BUILDPLATFORM node:26-alpine AS builder
 WORKDIR /app
 RUN npm install -g pnpm@12
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
