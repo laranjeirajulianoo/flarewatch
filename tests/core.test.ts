@@ -299,7 +299,7 @@ describe("Cloudflare Access JWT & admin link visibility", () => {
     expect(await verifyCloudflareAccessJwt(validJwt, team, "other-aud", { nowSec, jwksKeys: [pubJwk] })).toBe(false);
     expect(await verifyCloudflareAccessJwt(validJwt, team, aud, { nowSec: nowSec + 700, jwksKeys: [pubJwk] })).toBe(false);
 
-    const tampered = `${validJwt.slice(0, -2)}AA`;
+    const tampered = `${validJwt.slice(0, -2)}${validJwt.endsWith("AA") ? "BB" : "AA"}`;
     expect(await verifyCloudflareAccessJwt(tampered, team, aud, { nowSec, jwksKeys: [pubJwk] })).toBe(false);
     expect(await verifyCloudflareAccessJwt(validJwt, "", aud, { nowSec, jwksKeys: [pubJwk] })).toBe(false);
   });
