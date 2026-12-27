@@ -1103,6 +1103,36 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       setTimeout(() => location.reload(), 400);
     });
 
+    window.exportConfig = (includeSecrets) => {
+      const qs = includeSecrets ? '?download=1&include_secrets=1' : '?download=1';
+      location.assign('/api/admin/config/export' + qs);
+    };
+    const cfgImportEl = document.getElementById('configImportInput');
+    if (cfgImportEl) {
+      cfgImportEl.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const parsed = JSON.parse(text);
+          const res = await fetch('/api/admin/config/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(parsed)
+          });
+          const data = await res.json();
+          if (!res.ok) { toast('Import failed: ' + (data.error || 'invalid JSON')); return; }
+          const imp = data.imported || {};
+          toast('Imported ' + (imp.monitors || 0) + ' monitors, ' + (imp.alert_channels || 0) + ' alerts');
+          loadAdmin();
+        } catch {
+          toast('Invalid JSON file');
+        } finally {
+          e.target.value = '';
+        }
+      });
+    }
+
     window.togglePause = async (id, paused) => {
       await fetch('/api/admin/monitors/' + encodeURIComponent(id), {
         method: 'PATCH', headers: {'Content-Type':'application/json'},

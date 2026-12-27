@@ -378,6 +378,19 @@ export function renderAdminPage(
             <button type="button" class="btn" onclick="document.getElementById('customThemeWrap').classList.toggle('hidden')">Paste JSON</button>
           </div>
         </div>
+
+        <div class="settings-card" style="margin-top:18px;max-width:640px">
+          <h2>Config Backup &amp; Portability</h2>
+          <p>Export monitors, alert channels, themes, and settings as JSON for Git versioning or D1 ↔ SQLite migration. Secrets (custom headers &amp; heartbeat ping tokens) are omitted unless explicitly included.</p>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn" onclick="exportConfig(false)">Export JSON (safe)</button>
+            <button type="button" class="btn" onclick="exportConfig(true)">Export with secrets</button>
+            <label class="btn" style="cursor:pointer">
+              <span>Import JSON</span>
+              <input type="file" id="configImportInput" accept=".json,application/json" style="display:none" />
+            </label>
+          </div>
+        </div>
       </section>
     </main>
   </div>

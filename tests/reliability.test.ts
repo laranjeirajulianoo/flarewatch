@@ -590,3 +590,101 @@ describe("Workers vs Node minimum interval enforcement", () => {
     }
   });
 });
+
+import { decryptMonitorHeaders } from "../src/crypto.js";
+
+describe("JSON config export and import", () => {
+  it("exports without secrets by default, exports full migration backup with include_secrets=1, and imports into a fresh DB", async () => {
+    const src = setup();
+    const dst = setup();
+    try {
+      const auth = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+      const dstEnv: Env = { ...dst.env, ENCRYPTION_KEY: "destination-instance-key-48-chars" };
+
+      await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({
+            name: "Billing API",
+            type: "http",
+            url: "https://billing.example.com/health",
+            request_headers: { "X-Api-Key": "super-secret" },
+          }),
+        }),
+        src.env,
+      );
+      await app.fetch(
+        new Request("http://localhost/api/admin/alerts", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ name: "Ops Hook", type: "generic", url: "https://hooks.example.com/ops" }),
+        }),
+        src.env,
+      );
+      await app.fetch(
+        new Request("http://localhost/api/admin/settings", {
+          method: "PUT",
+          headers: auth,
+          body: JSON.stringify({ site_title: "Acme Status" }),
+        }),
+        src.env,
+      );
+
+      // Safe export redacts custom headers
+      const safeRes = await app.fetch(new Request("http://localhost/api/admin/config/export", { headers: auth }), src.env);
+      expect(safeRes.status).toBe(200);
+      const safeJson = (await safeRes.json()) as {
+        schema_version: number;
+        includes_secrets: boolean;
+        monitors: Array<Record<string, unknown>>;
+      };
+      expect(safeJson.schema_version).toBe(1);
+      expect(safeJson.includes_secrets).toBe(false);
+      expect(safeJson.monitors[0]?.has_custom_headers).toBe(true);
+      expect(safeJson.monitors[0]?.request_headers).toBeUndefined();
+
+      // Full migration export includes decrypted headers, which get re-encrypted on import
+      const fullRes = await app.fetch(
+        new Request("http://localhost/api/admin/config/export?include_secrets=1&download=1", { headers: auth }),
+        src.env,
+      );
+      expect(fullRes.headers.get("content-disposition")).toContain("toudai-config.json");
+      const fullJson = (await fullRes.json()) as Record<string, unknown>;
+
+      const impRes = await app.fetch(
+        new Request("http://localhost/api/admin/config/import", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify(fullJson),
+        }),
+        dstEnv,
+      );
+      expect(impRes.status).toBe(200);
+      const impData = (await impRes.json()) as { imported: { monitors: number; alert_channels: number; settings: number } };
+      expect(impData.imported).toMatchObject({ monitors: 1, alert_channels: 1, settings: 1 });
+
+      const importedMon = await dstEnv.DB.prepare("SELECT * FROM monitors WHERE name = 'Billing API'").first<MonitorRow>();
+      expect(importedMon).not.toBeNull();
+      const dec = await decryptMonitorHeaders(dstEnv, importedMon!.id, importedMon!.request_headers);
+      expect(dec).toContain("super-secret");
+
+      // SSRF target in imported config must be rejected
+      const badRes = await app.fetch(
+        new Request("http://localhost/api/admin/config/import", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({
+            schema_version: 1,
+            monitors: [{ name: "Internal", type: "http", url: "http://127.0.0.1:8080/secret" }],
+          }),
+        }),
+        dstEnv,
+      );
+      expect(badRes.status).toBe(400);
+    } finally {
+      src.close();
+      dst.close();
+    }
+  });
+});
