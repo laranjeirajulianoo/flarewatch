@@ -1,0 +1,264 @@
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createSqliteD1 } from "../src/adapters/sqlite-d1.js";
+import { enqueueAlert, MAX_DELIVERY_ATTEMPTS, processAlertQueue, retryDelayMs } from "../src/alert-queue.js";
+import { parseAlertRepeatMinutes, runCronCycle } from "../src/checker.js";
+import type { Env } from "../src/types.js";
+
+const MIGRATIONS = resolve(process.cwd(), "migrations");
+const MONITOR_URL = "https://api.example.com/health";
+const HOOK_URL = "https://hooks.example.com/toudai";
+const T0 = 1_766_900_000_000;
+const MIN = 60_000;
+
+interface Harness {
+  env: Env;
+  close(): void;
+  hookCalls: Array<Record<string, unknown>>;
+  setHookUp(up: boolean): void;
+  setTargetUp(up: boolean): void;
+  fetchImpl: typeof fetch;
+}
+
+function setup(opts: { repeatMinutes?: string } = {}): Harness {
+  const { db, close } = createSqliteD1(":memory:", MIGRATIONS);
+  const env: Env = { DB: db, ADMIN_TOKEN: "test-admin-secret", ALERT_REPEAT_MINUTES: opts.repeatMinutes ?? "0" };
+  let hookUp = true;
+  let targetUp = true;
+  const hookCalls: Array<Record<string, unknown>> = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith(HOOK_URL)) {
+      hookCalls.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return hookUp ? new Response(null, { status: 204 }) : new Response("unavailable", { status: 503 });
+    }
+    if (url.startsWith(MONITOR_URL)) return new Response("ok", { status: targetUp ? 200 : 500 });
+    return new Response("[]", { status: 200 });
+  };
+  return {
+    env,
+    close,
+    hookCalls,
+    fetchImpl,
+    setHookUp: (v) => {
+      hookUp = v;
+    },
+    setTargetUp: (v) => {
+      targetUp = v;
+    },
+  };
+}
+
+async function seed(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO alert_channels (id, name, type, url, is_enabled, created_at, updated_at)
+     VALUES ('ch1', 'Ops hook', 'generic', ?, 1, ?, ?)`,
+  )
+    .bind(HOOK_URL, T0, T0)
+    .run();
+  await env.DB.prepare(
+    `INSERT INTO monitors (id, name, type, url, method, expected_status, timeout_ms, interval_sec, grace_sec,
+       failure_threshold, check_ssl, is_public, is_paused, status, created_at, updated_at)
+     VALUES ('m1', 'API', 'http', ?, 'GET', 200, 8000, 60, 60, 1, 0, 1, 0, 'up', ?, ?)`,
+  )
+    .bind(MONITOR_URL, T0, T0)
+    .run();
+}
+
+async function deliveries(env: Env) {
+  const { results } = await env.DB.prepare(
+    "SELECT id, event, status, attempts, next_attempt_at, last_error FROM alert_deliveries ORDER BY id",
+  ).all<{ id: number; event: string; status: string; attempts: number; next_attempt_at: number; last_error: string | null }>();
+  return results;
+}
+
+describe("persisted alert delivery queue", () => {
+  it("uses exponential backoff capped at one hour", () => {
+    expect(retryDelayMs(1)).toBe(MIN);
+    expect(retryDelayMs(2)).toBe(2 * MIN);
+    expect(retryDelayMs(4)).toBe(8 * MIN);
+    expect(retryDelayMs(7)).toBe(60 * MIN);
+    expect(retryDelayMs(20)).toBe(60 * MIN);
+  });
+
+  it("keeps a DOWN alert when the provider is offline and delivers it once the provider recovers", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      h.setTargetUp(false);
+      h.setHookUp(false);
+
+      await runCronCycle(h.env, T0, h.fetchImpl);
+      let rows = await deliveries(h.env);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ event: "down", status: "pending", attempts: 1 });
+      expect(rows[0]?.last_error).toContain("HTTP 503");
+      expect(rows[0]?.next_attempt_at).toBe(T0 + MIN);
+
+      // Before backoff elapses nothing is retried; monitor stays down, no duplicate DOWN is queued.
+      await runCronCycle(h.env, T0 + 30_000, h.fetchImpl);
+      expect(h.hookCalls).toHaveLength(1);
+
+      // Provider still down at the first retry -> backoff doubles.
+      await runCronCycle(h.env, T0 + MIN, h.fetchImpl);
+      rows = await deliveries(h.env);
+      expect(rows[0]).toMatchObject({ status: "pending", attempts: 2, next_attempt_at: T0 + 3 * MIN });
+
+      // Provider back -> delivered on the next due retry.
+      h.setHookUp(true);
+      const cycle = await runCronCycle(h.env, T0 + 3 * MIN, h.fetchImpl);
+      expect(cycle.alertsDeliveredOnRetry).toBe(1);
+      rows = await deliveries(h.env);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ status: "sent", attempts: 3 });
+      expect(h.hookCalls.at(-1)?.event).toBe("down");
+    } finally {
+      h.close();
+    }
+  });
+
+  it("marks a delivery failed after MAX_DELIVERY_ATTEMPTS and supports manual retry via the admin API", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      h.setHookUp(false);
+      await enqueueAlert(
+        h.env,
+        { monitorName: "API", monitorType: "http", target: MONITOR_URL, event: "down", reason: "x", timestampMs: T0 },
+        "m1",
+        T0,
+        h.fetchImpl,
+      );
+      let now = T0;
+      for (let i = 1; i < MAX_DELIVERY_ATTEMPTS; i++) {
+        now += retryDelayMs(i);
+        await processAlertQueue(h.env, now, h.fetchImpl);
+      }
+      const rows = await deliveries(h.env);
+      expect(rows[0]).toMatchObject({ status: "failed", attempts: MAX_DELIVERY_ATTEMPTS });
+      expect(h.hookCalls).toHaveLength(MAX_DELIVERY_ATTEMPTS);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("never double-sends when two queue runs race for the same delivery", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      h.setHookUp(false);
+      await enqueueAlert(
+        h.env,
+        { monitorName: "API", monitorType: "http", target: MONITOR_URL, event: "down", reason: "x", timestampMs: T0 },
+        "m1",
+        T0,
+        h.fetchImpl,
+      );
+      h.setHookUp(true);
+      const due = T0 + MIN;
+      const [a, b] = await Promise.all([
+        processAlertQueue(h.env, due, h.fetchImpl),
+        processAlertQueue(h.env, due, h.fetchImpl),
+      ]);
+      expect(a.sent + b.sent).toBe(1);
+      expect(h.hookCalls).toHaveLength(2); // 1 failed inline attempt + exactly 1 retry
+    } finally {
+      h.close();
+    }
+  });
+
+  it("supersedes an undelivered DOWN on recovery and reports the downtime duration", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      h.setTargetUp(false);
+      h.setHookUp(false);
+      await runCronCycle(h.env, T0, h.fetchImpl);
+
+      h.setTargetUp(true);
+      h.setHookUp(true);
+      await runCronCycle(h.env, T0 + 25 * MIN, h.fetchImpl);
+
+      const rows = await deliveries(h.env);
+      expect(rows.map((r) => [r.event, r.status])).toEqual([
+        ["down", "superseded"],
+        ["recovered", "sent"],
+      ]);
+      expect(String(h.hookCalls.at(-1)?.reason)).toContain("after 25m of downtime");
+    } finally {
+      h.close();
+    }
+  });
+
+  it("fails fast when the channel was deleted or disabled before a retry", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      h.setHookUp(false);
+      await enqueueAlert(
+        h.env,
+        { monitorName: "API", monitorType: "http", target: MONITOR_URL, event: "down", reason: "x", timestampMs: T0 },
+        "m1",
+        T0,
+        h.fetchImpl,
+      );
+      await h.env.DB.prepare("UPDATE alert_channels SET is_enabled = 0 WHERE id = 'ch1'").run();
+      await processAlertQueue(h.env, T0 + MIN, h.fetchImpl);
+      const rows = await deliveries(h.env);
+      expect(rows[0]?.status).toBe("failed");
+      expect(rows[0]?.last_error).toContain("deleted or disabled");
+    } finally {
+      h.close();
+    }
+  });
+});
+
+describe("STILL DOWN reminders", () => {
+  it("parses ALERT_REPEAT_MINUTES with a 60 minute default, 0 to disable and a 5 minute floor", () => {
+    expect(parseAlertRepeatMinutes(undefined)).toBe(60);
+    expect(parseAlertRepeatMinutes("")).toBe(60);
+    expect(parseAlertRepeatMinutes("0")).toBe(0);
+    expect(parseAlertRepeatMinutes("2")).toBe(5);
+    expect(parseAlertRepeatMinutes("90")).toBe(90);
+  });
+
+  it("re-alerts while a monitor stays down and stops after recovery", async () => {
+    const h = setup({ repeatMinutes: "30" });
+    try {
+      await seed(h.env);
+      h.setTargetUp(false);
+      await runCronCycle(h.env, T0, h.fetchImpl);
+      await runCronCycle(h.env, T0 + 10 * MIN, h.fetchImpl);
+      expect(h.hookCalls.map((c) => c.event)).toEqual(["down"]);
+
+      await runCronCycle(h.env, T0 + 30 * MIN, h.fetchImpl);
+      expect(h.hookCalls.map((c) => c.event)).toEqual(["down", "still_down"]);
+      expect(String(h.hookCalls.at(-1)?.reason)).toContain("Still down for 30m");
+
+      await runCronCycle(h.env, T0 + 45 * MIN, h.fetchImpl);
+      expect(h.hookCalls).toHaveLength(2);
+
+      h.setTargetUp(true);
+      await runCronCycle(h.env, T0 + 61 * MIN, h.fetchImpl);
+      await runCronCycle(h.env, T0 + 120 * MIN, h.fetchImpl);
+      expect(h.hookCalls.map((c) => c.event)).toEqual(["down", "still_down", "recovered"]);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("does not stack reminders on a channel that still has an undelivered DOWN", async () => {
+    const h = setup({ repeatMinutes: "5" });
+    try {
+      await seed(h.env);
+      h.setTargetUp(false);
+      h.setHookUp(false);
+      for (let t = 0; t <= 20; t += 5) await runCronCycle(h.env, T0 + t * MIN, h.fetchImpl);
+      const rows = await deliveries(h.env);
+      expect(rows.filter((r) => r.status === "pending")).toHaveLength(1);
+      expect(rows.every((r) => r.event === "down")).toBe(true);
+    } finally {
+      h.close();
+    }
+  });
+});

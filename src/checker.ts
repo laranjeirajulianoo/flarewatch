@@ -1,7 +1,8 @@
-import { dispatchAlert } from "./alerts.js";
+import { enqueueAlert, processAlertQueue, pruneAlertDeliveriesStatement } from "./alert-queue.js";
 import { decryptMonitorHeaders } from "./crypto.js";
 import { parseStoredRequestHeaders, validateExternalUrl } from "./security.js";
 import type { Env, MonitorRow } from "./types.js";
+import { TOUDAI_USER_AGENT } from "./version.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_BODY_INSPECT_BYTES = 32 * 1024;
@@ -69,7 +70,7 @@ export async function performHttpCheck(
       method: monitor.method || "GET",
       redirect: "follow",
       headers: {
-        "User-Agent": "Toudai/0.1 (+https://github.com/laranjeirajulianoo/toudai)",
+        "User-Agent": TOUDAI_USER_AGENT,
         ...customHeaders,
       },
       signal: controller.signal,
@@ -125,7 +126,7 @@ async function fetchCtExpiryMs(url: string, timeoutMs: number, fetchImpl: typeof
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetchImpl(url, {
-      headers: { Accept: "application/json", "User-Agent": "Toudai/0.1" },
+      headers: { Accept: "application/json", "User-Agent": TOUDAI_USER_AGENT },
       signal: controller.signal,
     });
     if (!res.ok) return null;
@@ -170,6 +171,19 @@ export function isHeartbeatExpired(monitor: MonitorRow, nowMs: number): boolean 
   return nowMs - reference > deadlineMs;
 }
 
+function formatDuration(ms: number): string {
+  const totalMin = Math.max(0, Math.round(ms / 60000));
+  if (totalMin < 1) return "less than a minute";
+  const d = Math.floor(totalMin / 1440);
+  const h = Math.floor((totalMin % 1440) / 60);
+  const m = totalMin % 60;
+  return [d ? `${d}d` : "", h ? `${h}h` : "", m ? `${m}m` : ""].filter(Boolean).join(" ");
+}
+
+function monitorTarget(monitor: MonitorRow): string {
+  return monitor.url || `Heartbeat (${monitor.interval_sec}s + ${monitor.grace_sec}s grace)`;
+}
+
 async function handleStatusTransition(
   env: Env,
   monitor: MonitorRow,
@@ -177,43 +191,124 @@ async function handleStatusTransition(
   reason: string,
   latencyMs: number | null,
   nowMs: number,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const prev = monitor.status;
   if (prev === newStatus) return;
 
   if (newStatus === "down") {
-    await env.DB.prepare(
-      "INSERT INTO incidents (monitor_id, kind, started_at, reason) VALUES (?, 'downtime', ?, ?)",
-    )
-      .bind(monitor.id, nowMs, reason)
-      .run();
+    // Incident + re-alert anchor are persisted before any network call, and the alert itself is
+    // queued per channel, so a provider outage delays the alert instead of dropping it.
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO incidents (monitor_id, kind, started_at, reason) VALUES (?, 'downtime', ?, ?)",
+      ).bind(monitor.id, nowMs, reason),
+      env.DB.prepare("UPDATE monitors SET last_down_alert_at = ? WHERE id = ?").bind(nowMs, monitor.id),
+    ]);
 
-    await dispatchAlert(env, {
-      monitorName: monitor.name,
-      monitorType: monitor.type,
-      target: monitor.url || `Heartbeat (${monitor.interval_sec}s + ${monitor.grace_sec}s grace)`,
-      event: "down",
-      reason,
-      latencyMs,
-      timestampMs: nowMs,
-    });
+    await enqueueAlert(
+      env,
+      {
+        monitorName: monitor.name,
+        monitorType: monitor.type,
+        target: monitorTarget(monitor),
+        event: "down",
+        reason,
+        latencyMs,
+        timestampMs: nowMs,
+      },
+      monitor.id,
+      nowMs,
+      fetchImpl,
+    );
   } else if (newStatus === "up" && prev === "down") {
-    await env.DB.prepare(
-      "UPDATE incidents SET resolved_at = ? WHERE monitor_id = ? AND kind = 'downtime' AND resolved_at IS NULL",
+    const open = await env.DB.prepare(
+      "SELECT MIN(started_at) AS started_at FROM incidents WHERE monitor_id = ? AND kind = 'downtime' AND resolved_at IS NULL",
     )
-      .bind(nowMs, monitor.id)
-      .run();
+      .bind(monitor.id)
+      .first<{ started_at: number | null }>();
 
-    await dispatchAlert(env, {
-      monitorName: monitor.name,
-      monitorType: monitor.type,
-      target: monitor.url || "Heartbeat",
-      event: "recovered",
-      reason: "Service recovered and is responding normally.",
-      latencyMs,
-      timestampMs: nowMs,
-    });
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE incidents SET resolved_at = ? WHERE monitor_id = ? AND kind = 'downtime' AND resolved_at IS NULL",
+      ).bind(nowMs, monitor.id),
+      env.DB.prepare("UPDATE monitors SET last_down_alert_at = NULL WHERE id = ?").bind(monitor.id),
+    ]);
+
+    const downFor = open?.started_at != null ? ` after ${formatDuration(nowMs - open.started_at)} of downtime` : "";
+    await enqueueAlert(
+      env,
+      {
+        monitorName: monitor.name,
+        monitorType: monitor.type,
+        target: monitor.url || "Heartbeat",
+        event: "recovered",
+        reason: `Service recovered${downFor} and is responding normally.`,
+        latencyMs,
+        timestampMs: nowMs,
+      },
+      monitor.id,
+      nowMs,
+      fetchImpl,
+    );
   }
+}
+
+/** Minutes between STILL DOWN reminders while a monitor stays down (0 disables). */
+export function parseAlertRepeatMinutes(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 60;
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(Math.max(n, 5), 7 * 24 * 60);
+}
+
+/**
+ * Queues a STILL DOWN reminder for every unpaused monitor that has been down for longer than
+ * ALERT_REPEAT_MINUTES since its last DOWN alert. Bounded per cycle to respect subrequest limits.
+ */
+async function queueStillDownReminders(
+  env: Env,
+  nowMs: number,
+  fetchImpl: typeof fetch = fetch,
+  limit = 5,
+): Promise<number> {
+  const repeatMin = parseAlertRepeatMinutes(env.ALERT_REPEAT_MINUTES);
+  if (repeatMin === 0) return 0;
+  const cutoff = nowMs - repeatMin * 60 * 1000;
+
+  const { results } = await env.DB.prepare(
+    `SELECT m.*, (SELECT MIN(i.started_at) FROM incidents i
+                  WHERE i.monitor_id = m.id AND i.kind = 'downtime' AND i.resolved_at IS NULL) AS down_since
+     FROM monitors m
+     WHERE m.status = 'down' AND m.is_paused = 0
+       AND m.last_down_alert_at IS NOT NULL AND m.last_down_alert_at <= ?
+     ORDER BY m.last_down_alert_at ASC
+     LIMIT ?`,
+  )
+    .bind(cutoff, limit)
+    .all<MonitorRow & { down_since: number | null }>();
+
+  for (const m of results) {
+    // Advance the anchor first so a crash cannot turn one reminder into a reminder storm.
+    await env.DB.prepare("UPDATE monitors SET last_down_alert_at = ? WHERE id = ?").bind(nowMs, m.id).run();
+    const since = m.down_since ?? m.last_down_alert_at ?? nowMs;
+    await enqueueAlert(
+      env,
+      {
+        monitorName: m.name,
+        monitorType: m.type,
+        target: monitorTarget(m),
+        event: "still_down",
+        reason: `Still down for ${formatDuration(nowMs - since)}. Last error: ${m.last_error || "unknown"}`,
+        latencyMs: m.last_latency_ms,
+        timestampMs: nowMs,
+      },
+      m.id,
+      nowMs,
+      fetchImpl,
+    );
+  }
+  return results.length;
 }
 
 export interface SingleCheckOutcome {
@@ -259,14 +354,20 @@ async function evaluateHttpMonitor(
         const daysLeft = Math.floor((exp - nowMs) / DAY_MS);
         if (daysLeft <= sslWarnDays && sslAlerted === 0) {
           sslAlerted = 1;
-          await dispatchAlert(env, {
-            monitorName: monitor.name,
-            monitorType: "http",
-            target: monitor.url,
-            event: "ssl_expiring",
-            reason: `SSL certificate expires in ${daysLeft} day(s) (${new Date(exp).toISOString().slice(0, 10)}).`,
-            timestampMs: nowMs,
-          });
+          await enqueueAlert(
+            env,
+            {
+              monitorName: monitor.name,
+              monitorType: "http",
+              target: monitor.url,
+              event: "ssl_expiring",
+              reason: `SSL certificate expires in ${daysLeft} day(s) (${new Date(exp).toISOString().slice(0, 10)}).`,
+              timestampMs: nowMs,
+            },
+            monitor.id,
+            nowMs,
+            fetchImpl,
+          );
         } else if (daysLeft > sslWarnDays) {
           sslAlerted = 0;
         }
@@ -317,6 +418,7 @@ async function evaluateHttpMonitor(
       res.error || "Check failed",
       res.latencyMs,
       nowMs,
+      fetchImpl,
     );
   }
 
@@ -353,7 +455,7 @@ export async function checkSingleMonitor(
           `INSERT INTO check_logs (monitor_id, status, error, checked_at) VALUES (?, 'down', ?, ?)`,
         ).bind(monitor.id, reason, nowMs),
       ]);
-      await handleStatusTransition(env, monitor, "down", reason, null, nowMs);
+      await handleStatusTransition(env, monitor, "down", reason, null, nowMs, fetchImpl);
     }
     return {
       status: "down",
@@ -381,6 +483,9 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   httpChecked: number;
   heartbeatsChecked: number;
   sslChecked: number;
+  remindersQueued: number;
+  alertsRetried: number;
+  alertsDeliveredOnRetry: number;
 }> {
   const maxChecks = Math.min(Math.max(Number(env.MAX_CHECKS_PER_CRON || "25"), 1), 40);
   const sslWarnDays = Math.max(Number(env.SSL_WARN_DAYS || "14"), 1);
@@ -435,20 +540,32 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
           `INSERT INTO check_logs (monitor_id, status, error, checked_at) VALUES (?, 'down', ?, ?)`,
         ).bind(hb.id, reason, nowMs),
       ]);
-      await handleStatusTransition(env, hb, "down", reason, null, nowMs);
+      await handleStatusTransition(env, hb, "down", reason, null, nowMs, fetchImpl);
     }
   }
 
-  // 3. Prune old check_logs and resolved incidents (keeps D1 well within Free Tier)
+  // 3. Periodic STILL DOWN reminders, then retry any alert deliveries that are due
+  const remindersQueued = await queueStillDownReminders(env, nowMs, fetchImpl);
+  const queue = await processAlertQueue(env, nowMs, fetchImpl);
+
+  // 4. Prune old check_logs, resolved incidents and finished deliveries (keeps D1 well within Free Tier)
   const cutoff = nowMs - retentionDays * DAY_MS;
   const incidentRetentionDays = Math.max(Number(env.INCIDENT_RETENTION_DAYS || "90"), 7);
   const incidentCutoff = nowMs - incidentRetentionDays * DAY_MS;
   await env.DB.batch([
     env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff),
     env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
+    pruneAlertDeliveriesStatement(env, nowMs - 14 * DAY_MS),
   ]);
 
-  return { httpChecked, heartbeatsChecked, sslChecked };
+  return {
+    httpChecked,
+    heartbeatsChecked,
+    sslChecked,
+    remindersQueued,
+    alertsRetried: queue.attempted,
+    alertsDeliveredOnRetry: queue.sent,
+  };
 }
 
 export async function recordHeartbeatPing(env: Env, token: string, nowMs = Date.now()): Promise<MonitorRow | null> {

@@ -15,6 +15,7 @@ export interface Env {
   SSL_WARN_DAYS?: string;
   HISTORY_RETENTION_DAYS?: string;
   INCIDENT_RETENTION_DAYS?: string;
+  ALERT_REPEAT_MINUTES?: string;
 }
 
 type MonitorType = "http" | "heartbeat";
@@ -34,6 +35,7 @@ export interface MonitorRow {
   grace_sec: number;
   failure_threshold?: number;
   consecutive_failures?: number;
+  last_down_alert_at?: number | null;
   ping_token: string | null;
   check_ssl: number;
   ssl_expires_at: number | null;
@@ -64,7 +66,7 @@ export interface AlertEvent {
   monitorName: string;
   monitorType: MonitorType;
   target: string;
-  event: "down" | "recovered" | "ssl_expiring" | "test";
+  event: "down" | "still_down" | "recovered" | "ssl_expiring" | "test";
   reason: string;
   latencyMs?: number | null;
   timestampMs: number;

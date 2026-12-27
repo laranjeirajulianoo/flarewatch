@@ -28,7 +28,7 @@ module.exports = {
       severity: "error",
       comment: "UI templates must stay pure and never import routes, adapters, checker, or runtime servers.",
       from: { path: "^src/ui/" },
-      to: { path: "^src/(routes|adapters|middleware|checker|alerts|server-node)" },
+      to: { path: "^src/(routes|adapters|middleware|checker|alerts|alert-queue|server-node)" },
     },
     {
       name: "routes-portable",
@@ -41,7 +41,7 @@ module.exports = {
       name: "core-no-upper-layers",
       severity: "error",
       comment: "Core domain modules must not depend on HTTP routes, UI, middleware, or runtime adapters.",
-      from: { path: "^src/(checker|alerts|security|crypto|session|login-limit|cf-access|theme|cache|types)\\.ts$" },
+      from: { path: "^src/(checker|alerts|alert-queue|version|security|crypto|session|login-limit|cf-access|theme|cache|types)\\.ts$" },
       to: { path: "^src/(routes|ui|middleware|adapters|server-node|index)" },
     },
   ],
