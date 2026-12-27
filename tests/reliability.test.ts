@@ -688,3 +688,209 @@ describe("JSON config export and import", () => {
     }
   });
 });
+
+import { convertUpptimeConfig, convertUptimeKumaBackup } from "../src/importers.js";
+
+describe("Uptime Kuma and Upptime config importers", () => {
+  it("converts Uptime Kuma JSON backups and imports via POST /api/admin/config/import", async () => {
+    const kumaBackup = {
+      version: "1.23.15",
+      monitorList: [
+        {
+          name: "Storefront",
+          type: "http",
+          url: "https://shop.example.com/health",
+          method: "GET",
+          interval: 120,
+          maxretries: 2,
+          ignoreTls: false,
+          active: true,
+        },
+        {
+          name: "Search API",
+          type: "keyword",
+          url: "https://search.example.com/status",
+          keyword: '"ok":true',
+          interval: 60,
+          maxretries: 1,
+          ignoreTls: true,
+          active: false,
+        },
+        {
+          name: "Nightly Dump",
+          type: "push",
+          interval: 3600,
+          active: true,
+        },
+        {
+          name: "Legacy DB TCP",
+          type: "port",
+          hostname: "db.example.com",
+          port: 5432,
+        },
+      ],
+      notificationList: [
+        {
+          name: "Ops Discord",
+          active: true,
+          config: JSON.stringify({
+            type: "discord",
+            discordWebhookUrl: "https://discord.com/api/webhooks/123456/abcdef",
+          }),
+        },
+        {
+          name: "Ops Telegram",
+          active: true,
+          config: JSON.stringify({
+            type: "telegram",
+            telegramBotToken: "123:abc",
+            telegramChatID: "-100999",
+          }),
+        },
+        {
+          name: "PagerDuty Legacy",
+          active: true,
+          config: JSON.stringify({ type: "pagerduty" }),
+        },
+      ],
+    };
+
+    const converted = convertUptimeKumaBackup(kumaBackup);
+    expect(converted.monitors).toHaveLength(3);
+    expect(converted.alert_channels).toHaveLength(2);
+    expect(converted.skipped).toHaveLength(2);
+    expect(converted.monitors[0]).toMatchObject({
+      name: "Storefront",
+      type: "http",
+      interval_sec: 120,
+      failure_threshold: 3,
+      check_ssl: 1,
+      is_paused: 0,
+    });
+    expect(converted.monitors[1]).toMatchObject({
+      name: "Search API",
+      expected_body: '"ok":true',
+      check_ssl: 0,
+      is_paused: 1,
+    });
+    expect(converted.monitors[2]).toMatchObject({
+      name: "Nightly Dump",
+      type: "heartbeat",
+      interval_sec: 3600,
+      grace_sec: 60,
+    });
+
+    const h = setup();
+    try {
+      const auth = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+      const res = await app.fetch(
+        new Request("http://localhost/api/admin/config/import", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify(kumaBackup),
+        }),
+        h.env,
+      );
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as {
+        source_format: string;
+        imported: { monitors: number; alert_channels: number };
+        skipped: string[];
+      };
+      expect(data.source_format).toBe("uptime-kuma");
+      expect(data.imported).toMatchObject({ monitors: 3, alert_channels: 2 });
+      expect(data.skipped).toHaveLength(2);
+
+      // SSRF rejection must still apply to Uptime Kuma imports
+      const badRes = await app.fetch(
+        new Request("http://localhost/api/admin/config/import", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({
+            monitorList: [{ name: "Internal Admin", type: "http", url: "http://127.0.0.1:9000/admin" }],
+          }),
+        }),
+        h.env,
+      );
+      expect(badRes.status).toBe(400);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("converts Upptime .upptimerc.yml and imports via raw text POST /api/admin/config/import", async () => {
+    const upptimeYaml = `
+owner: example
+repo: status
+
+status-website:
+  name: "Acme Status"
+
+sites:
+  - name: Main Website
+    url: https://acme.example.com
+    expectedStatusCodes:
+      - 200
+  - name: API Health
+    url: https://api.acme.example.com/health
+    method: HEAD
+    maxResponseTime: 5000
+    expectedStatusCodes: [204]
+  - name: Internal Mail TCP
+    url: mail.acme.example.com
+    check: tcp-ping
+`;
+
+    const converted = convertUpptimeConfig(upptimeYaml);
+    expect(converted.settings.site_title).toBe("Acme Status");
+    expect(converted.monitors).toHaveLength(2);
+    expect(converted.skipped).toEqual(['site "Internal Mail TCP" (unsupported check: tcp-ping)']);
+    expect(converted.monitors[1]).toMatchObject({
+      name: "API Health",
+      method: "HEAD",
+      expected_status: 204,
+      timeout_ms: 5000,
+    });
+
+    const h = setup();
+    try {
+      const auth = { authorization: "Bearer test-admin-secret", "content-type": "text/plain; charset=utf-8" };
+      const res = await app.fetch(
+        new Request("http://localhost/api/admin/config/import?format=upptime", {
+          method: "POST",
+          headers: auth,
+          body: upptimeYaml,
+        }),
+        h.env,
+      );
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as {
+        source_format: string;
+        imported: { monitors: number; settings: number };
+        skipped: string[];
+      };
+      expect(data.source_format).toBe("upptime");
+      expect(data.imported).toMatchObject({ monitors: 2, settings: 1 });
+      expect(data.skipped).toHaveLength(1);
+
+      // SSRF rejection must still apply to Upptime YAML imports
+      const badYaml = `
+sites:
+  - name: Metadata
+    url: http://169.254.169.254/latest/meta-data/
+`;
+      const badRes = await app.fetch(
+        new Request("http://localhost/api/admin/config/import?format=upptime", {
+          method: "POST",
+          headers: auth,
+          body: badYaml,
+        }),
+        h.env,
+      );
+      expect(badRes.status).toBe(400);
+    } finally {
+      h.close();
+    }
+  });
+});
+

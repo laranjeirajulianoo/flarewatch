@@ -85,3 +85,75 @@ Enable **Alert when SSL expires in ≤ 14 days** on any `https://` monitor. Toud
 ```markdown
 ![API Status](https://status.example.com/badge/<MONITOR_ID>.svg)
 ```
+
+## 6. Nightly Database Backup Heartbeat (`pg_dump` + `restic`)
+
+Catch silent cron failures: create a **Heartbeat** monitor with `interval_sec: 86400` (24h) and `grace_sec: 3600` (1h), then run the backup script so Toudai only receives a ping when **both** the dump and offsite upload succeed:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+BACKUP_FILE="/tmp/prod-$(date +%F).sql.gz"
+trap 'rm -f "$BACKUP_FILE"' EXIT
+
+pg_dump "$DATABASE_URL" | gzip > "$BACKUP_FILE"
+restic backup "$BACKUP_FILE" --tag postgres
+
+# Only pings on full success — if pg_dump or restic fails, Toudai alerts after 25h
+curl -fsS -m 10 "https://status.example.com/api/ping/<YOUR_TOKEN>" > /dev/null
+```
+
+```cron
+# /etc/cron.d/postgres-backup
+0 3 * * * backup /usr/local/bin/backup-postgres.sh >> /var/log/pg-backup.log 2>&1
+```
+
+## 7. Homelab / Proxmox / NAS Behind CGNAT (Zero Port Forwarding)
+
+No public IP or open firewall ports needed: deploy Toudai on **Cloudflare Workers Free Tier** (using the Deploy to Cloudflare button in the README), create one **Heartbeat** monitor per host (`interval_sec: 300`, `grace_sec: 120`), and add a cron job on your Proxmox node, Raspberry Pi, or TrueNAS/Unraid box:
+
+```cron
+# Ping Toudai every 5 minutes over outbound HTTPS (works behind CGNAT/residential NAT)
+*/5 * * * * curl -fsS -m 10 "https://status.example.com/api/ping/<YOUR_TOKEN>" > /dev/null
+```
+
+If your ISP drops, power goes out, or the box freezes, outbound pings stop and Toudai sends an alert from outside your home network.
+
+## 8. Agency / Client White-Label Status Page
+
+Serve a clean, client-facing status page on `status.client.com` without exposing internal tooling:
+
+1. Set `SITE_TITLE="Acme Systems"` and `HIDE_ADMIN_LINK=1` in your Worker/Docker environment variables so the `/admin` link is hidden from the public header.
+2. Under **Admin → Appearance**, upload the client's logo (WebP/PNG/JPEG — automatically updates both the header and favicon) and pick or paste a custom JSON brand theme.
+3. Mark customer-facing endpoints as **Public** (`is_public = 1`) and internal dependencies (Redis, staging APIs, internal webhooks) as **Private** (`is_public = 0`) so you still receive alerts and metrics without cluttering the public page.
+4. During planned client deploys, click **Silence** on the affected monitor for `15–60` minutes so alerts and incidents are suppressed unless the service is still down when the window closes.
+5. Embed a live status badge inside the client's README or docs:
+
+```markdown
+![Acme API](https://status.client.com/badge/<MONITOR_ID>.svg)
+```
+
+## 9. One-Step Migration from Uptime Kuma or Upptime
+
+Toudai's import endpoint (`POST /api/admin/config/import`) and the **Admin → Appearance → Config Backup & Portability → Import config** button auto-detect **Toudai JSON**, **Uptime Kuma backup JSON**, and **Upptime `.upptimerc.yml`**:
+
+- **From Uptime Kuma:** Export your backup JSON in Uptime Kuma (**Settings → Backup → Download Backup**), then upload it in Toudai Admin (or via `curl`). HTTP, keyword, JSON-query, and push (→ Heartbeat) monitors are migrated along with Discord, Slack, Telegram, ntfy, and generic webhook channels. Unsupported monitor/notification types are listed in the `skipped` array.
+- **From Upptime:** Upload your `.upptimerc.yml` directly (or pass `?format=upptime`). HTTP/HTTPS entries under `sites:` and `status-website.name` are imported; non-HTTP checks such as `tcp-ping` are reported in `skipped`.
+
+```bash
+# Import Uptime Kuma backup JSON via API
+curl -fsS -X POST "https://status.example.com/api/admin/config/import" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data-binary @kuma-backup.json
+
+# Import Upptime .upptimerc.yml via API
+curl -fsS -X POST "https://status.example.com/api/admin/config/import?format=upptime" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: text/plain; charset=utf-8" \
+  --data-binary @.upptimerc.yml
+```
+
+> **Security note:** Every imported monitor and alert channel URL goes through the exact same anti-SSRF validation and AES-256-GCM encryption as manually created monitors.
+
