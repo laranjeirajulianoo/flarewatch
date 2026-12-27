@@ -1605,9 +1605,73 @@ a {
   text-decoration: underline;
 }
 
+/* --- Unified Site Shell & Persistent Sidebar --- */
+.shell-container {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sidebar-toggle {
+  display: none;
+}
+
+.site-shell {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 36px;
+  align-items: start;
+}
+
+.site-sidebar {
+  position: sticky;
+  top: 58px;
+  height: calc(100vh - 58px);
+  overflow-y: auto;
+  padding: 22px 18px 28px 0;
+  border-right: 1px solid var(--border);
+  min-width: 0;
+}
+
+.sidebar-drawer-head {
+  display: none;
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
+.side-group {
+  margin-bottom: 18px;
+}
+
+.shell-main {
+  min-width: 0;
+  padding-top: 24px;
+  padding-bottom: 56px;
+}
+
+.shell-main > .hero {
+  padding-top: 6px;
+}
+
+.doc-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 196px;
+  gap: 32px;
+  align-items: start;
+}
+
 /* --- Docs Hub --- */
 .doc-hub-section {
-  padding-top: 32px;
+  padding-top: 4px;
 }
 
 .doc-hub-title {
@@ -1639,22 +1703,6 @@ a {
   text-decoration: underline;
 }
 
-/* --- 3-Column Documentation Page Layout --- */
-.doc-layout {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 196px;
-  gap: 32px;
-  padding-top: 28px;
-  padding-bottom: 64px;
-  align-items: start;
-}
-
-.doc-sidebar {
-  position: sticky;
-  top: 78px;
-  min-width: 0;
-}
-
 .doc-side-title,
 .doc-toc-title {
   font-size: 11px;
@@ -1662,14 +1710,14 @@ a {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-secondary);
-  margin-bottom: 8px;
-  padding: 0 8px;
+  margin-bottom: 7px;
+  padding: 0 10px;
 }
 
 .doc-side-nav {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .doc-nav-item {
@@ -2047,10 +2095,10 @@ a {
   color: var(--text);
 }
 
-@media (max-width: 1120px) {
-  .doc-layout {
-    grid-template-columns: 204px minmax(0, 1fr);
-    gap: 24px;
+@media (max-width: 1180px) {
+  .doc-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 
   .doc-toc {
@@ -2058,48 +2106,66 @@ a {
   }
 }
 
-@media (max-width: 820px) {
-  .doc-layout {
+@media (max-width: 900px) {
+  .sidebar-toggle {
+    display: inline-flex;
+  }
+
+  .site-shell {
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    gap: 0;
+  }
+
+  .shell-main {
     padding-top: 18px;
   }
 
-  .doc-sidebar {
-    position: static;
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 12px;
-  }
-
-  .doc-side-title,
-  .doc-side-foot {
-    display: none;
-  }
-
-  .doc-side-nav {
-    flex-direction: row;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    gap: 6px;
-    padding-bottom: 2px;
-  }
-
-  .doc-side-nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .doc-nav-item {
-    white-space: nowrap;
-    flex-shrink: 0;
-    border: 1px solid var(--border);
+  .site-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 70;
+    width: min(296px, 84vw);
+    height: 100vh;
+    padding: 14px 14px 28px;
     background: var(--surface);
-    padding: 6px 11px;
-    font-size: 12.5px;
+    border-right: 1px solid var(--border);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 180ms ease, visibility 180ms ease;
   }
 
-  .doc-nav-item.active {
-    border-color: var(--teal);
+  .site-sidebar.open {
+    transform: translateX(0);
+    visibility: visible;
+  }
+
+  .sidebar-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-secondary);
+  }
+
+  .sidebar-backdrop:not([hidden]) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(16, 18, 17, 0.5);
+  }
+
+  body.drawer-open {
+    overflow: hidden;
   }
 
   .doc-pager {
@@ -2109,6 +2175,12 @@ a {
   .doc-pager-link.next {
     text-align: left;
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .shell-container {
+    padding: 0 16px;
   }
 }
 

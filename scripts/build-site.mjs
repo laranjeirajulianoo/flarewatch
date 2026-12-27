@@ -24,7 +24,7 @@ const SITE_DATA_PATH = path.join(SITE_DIR, "site-data.js");
 
 const REPO_URL = "https://github.com/laranjeirajulianoo/toudai";
 const SITE_BASE_URL = "https://laranjeirajulianoo.github.io/toudai";
-const ASSET_VER = "6";
+const ASSET_VER = "7";
 
 const HEX_RE = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
 const RADIUS_RE = /^([0-9]|1[0-9]|20)px$/;
@@ -528,7 +528,60 @@ function renderMarkdownToHtml(markdown, depthPrefix = "../../") {
   return { pageTitle, html: blocks.join("\n\n"), toc };
 }
 
-function renderSharedShell({ title, description, canonicalPath, depthPrefix, activeNav, bodyHtml }) {
+function renderSidebarHtml(depthPrefix, activePage, editSource = null) {
+  const isHome = activePage === "home";
+  const isHub = activePage === "docs-hub";
+  const homeHref = isHome ? "#top" : depthPrefix;
+  const previewHref = isHome ? "#preview" : `${depthPrefix}#preview`;
+  const deployHref = isHome ? "#deploy" : `${depthPrefix}#deploy`;
+  const hubHref = `${depthPrefix}docs/`;
+
+  const homeIcon =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>';
+  const eyeIcon =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/></svg>';
+  const rocketIcon =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>';
+  const bookIcon =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>';
+
+  const topicItems = DOC_TOPICS.map((t) => {
+    const active = activePage === t.slug;
+    return `            <a class="doc-nav-item${active ? " active" : ""}" href="${depthPrefix}docs/${t.slug}/"${active ? ' aria-current="page"' : ""}><span class="doc-nav-ic" aria-hidden="true">${t.icon}</span><span>${escapeHtml(t.title)}</span></a>`;
+  }).join("\n");
+
+  const editLink = editSource
+    ? `\n            <a href="${REPO_URL}/blob/main/${editSource}" target="_blank" rel="noopener noreferrer">Edit this page ↗</a>`
+    : "";
+
+  return `          <div class="sidebar-drawer-head">
+            <span class="mono">Navigation</span>
+            <button id="sidebar-close" class="btn-icon" type="button" aria-label="Close navigation menu">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+          <div class="side-group">
+            <div class="doc-side-title mono">Overview</div>
+            <nav class="doc-side-nav" aria-label="Overview navigation">
+              <a class="doc-nav-item${isHome ? " active" : ""}" href="${homeHref}"${isHome ? ' aria-current="page"' : ""}><span class="doc-nav-ic" aria-hidden="true">${homeIcon}</span><span>Home</span></a>
+              <a class="doc-nav-item" href="${previewHref}"><span class="doc-nav-ic" aria-hidden="true">${eyeIcon}</span><span>Live Preview</span></a>
+              <a class="doc-nav-item" href="${deployHref}"><span class="doc-nav-ic" aria-hidden="true">${rocketIcon}</span><span>Quickstart Deploy</span></a>
+            </nav>
+          </div>
+          <div class="side-group">
+            <div class="doc-side-title mono">Guides</div>
+            <nav class="doc-side-nav" aria-label="Documentation guides">
+              <a class="doc-nav-item${isHub ? " active" : ""}" href="${hubHref}"${isHub ? ' aria-current="page"' : ""}><span class="doc-nav-ic" aria-hidden="true">${bookIcon}</span><span>All Guides</span></a>
+${topicItems}
+            </nav>
+          </div>
+          <div class="doc-side-foot">
+            <a href="${REPO_URL}/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer">Design System ↗</a>${editLink}
+            <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+          </div>`;
+}
+
+function renderSharedShell({ title, description, canonicalPath, depthPrefix, activePage, editSource, bodyHtml }) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -554,20 +607,24 @@ function renderSharedShell({ title, description, canonicalPath, depthPrefix, act
   <a class="skip-link" href="#main">Skip to content</a>
 
   <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand" href="${depthPrefix}" title="Toudai home">
-        ${BRAND_LOGO_SVG}
-        <span>Toudai</span>
-        <span class="brand-tag">Docs</span>
-      </a>
-
-      <nav class="header-nav" aria-label="Primary">
-        <a class="nav-link" href="${depthPrefix}#preview">Preview</a>
-        <a class="nav-link${activeNav === "docs" ? " active" : ""}" href="${depthPrefix}docs/">Docs</a>
-        <a class="nav-link" href="${depthPrefix}docs/monitoring/">Monitoring</a>
-        <a class="nav-link" href="${depthPrefix}docs/deploy/">Deploy</a>
-        <a class="nav-link" href="${depthPrefix}docs/security/">Security</a>
-      </nav>
+    <div class="shell-container header-inner">
+      <div class="header-left">
+        <button
+          id="sidebar-toggle"
+          class="btn-icon sidebar-toggle"
+          type="button"
+          aria-label="Toggle navigation menu"
+          aria-controls="site-sidebar"
+          aria-expanded="false"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+        </button>
+        <a class="brand" href="${depthPrefix}" title="Toudai home">
+          ${BRAND_LOGO_SVG}
+          <span>Toudai</span>
+          <span class="brand-tag">Docs</span>
+        </a>
+      </div>
 
       <div class="header-actions">
         <button
@@ -592,12 +649,19 @@ function renderSharedShell({ title, description, canonicalPath, depthPrefix, act
     </div>
   </header>
 
-  <main id="main">
-    ${bodyHtml}
-  </main>
+  <div class="shell-container site-shell">
+    <aside id="site-sidebar" class="site-sidebar" aria-label="Site navigation">
+${renderSidebarHtml(depthPrefix, activePage, editSource)}
+    </aside>
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <main id="main" class="shell-main">
+      ${bodyHtml}
+    </main>
+  </div>
 
   <footer class="site-footer">
-    <div class="container footer-inner">
+    <div class="shell-container footer-inner">
       <span>Toudai · Open-source under the MIT License</span>
       <div class="footer-links">
         <a href="${depthPrefix}">Home</a>
@@ -618,10 +682,11 @@ function buildDocsPages() {
   fs.mkdirSync(SITE_DOCS_DIR, { recursive: true });
 
   // 1. Docs Hub (/docs/)
-  const hubBody = `<section class="section doc-hub-section">
-      <div class="container">
+  const hubBody = `<section class="doc-hub-section">
         <div class="doc-crumb">
-          <a href="../">← Back to overview</a>
+          <a href="../">Home</a>
+          <span aria-hidden="true">/</span>
+          <span>Docs</span>
         </div>
         <div class="section-head">
           <div>
@@ -642,8 +707,7 @@ function buildDocsPages() {
           <a href="${REPO_URL}/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>
           <a href="${REPO_URL}/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>
         </div>
-      </div>
-    </section>`;
+      </section>`;
 
   fs.writeFileSync(
     path.join(SITE_DOCS_DIR, "index.html"),
@@ -652,7 +716,8 @@ function buildDocsPages() {
       description: "Toudai topic guides for monitoring, Cloudflare/Docker/Node deployment, security, theming, and architecture.",
       canonicalPath: "/docs/",
       depthPrefix: "../",
-      activeNav: "docs",
+      activePage: "docs-hub",
+      editSource: null,
       bodyHtml: hubBody,
     }),
     "utf-8",
@@ -686,11 +751,6 @@ function buildDocsPages() {
     const prev = idx > 0 ? DOC_TOPICS[idx - 1] : null;
     const next = idx < DOC_TOPICS.length - 1 ? DOC_TOPICS[idx + 1] : null;
 
-    const sidebarHtml = DOC_TOPICS.map(
-      (t) =>
-        `<a class="doc-nav-item${t.slug === topic.slug ? " active" : ""}" href="../${t.slug}/"><span class="doc-nav-ic" aria-hidden="true">${t.icon}</span><span>${escapeHtml(t.title)}</span></a>`,
-    ).join("\n");
-
     const tocHtml = parsed.toc.length
       ? parsed.toc
           .map(
@@ -705,18 +765,7 @@ function buildDocsPages() {
       ${next ? `<a class="doc-pager-link next" href="../${next.slug}/"><span class="doc-pager-dir">Next →</span><strong>${escapeHtml(next.title)}</strong></a>` : "<span></span>"}
     </nav>`;
 
-    const bodyHtml = `<div class="container doc-layout">
-      <aside class="doc-sidebar" aria-label="Documentation topics">
-        <div class="doc-side-title mono">Guides</div>
-        <nav class="doc-side-nav">
-          ${sidebarHtml}
-        </nav>
-        <div class="doc-side-foot">
-          <a href="../../#preview">Live Preview →</a>
-          <a href="${REPO_URL}/blob/main/${topic.source}" target="_blank" rel="noopener noreferrer">Edit on GitHub ↗</a>
-        </div>
-      </aside>
-
+    const bodyHtml = `<div class="doc-grid">
       <article class="doc-article">
         <div class="doc-crumb">
           <a href="../../">Home</a>
@@ -753,7 +802,8 @@ function buildDocsPages() {
         description: topic.summary,
         canonicalPath: `/docs/${topic.slug}/`,
         depthPrefix: "../../",
-        activeNav: "docs",
+        activePage: topic.slug,
+        editSource: topic.source,
         bodyHtml,
       }),
       "utf-8",
@@ -789,6 +839,9 @@ fs.writeFileSync(SITE_DATA_PATH, siteDataJs, "utf-8");
 buildDocsPages();
 
 let html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+if (html.includes("<!-- SYNC:SIDEBAR:START -->")) {
+  html = replaceBlock(html, "SIDEBAR", renderSidebarHtml("./", "home", null));
+}
 if (html.includes("<!-- SYNC:FEATURES:START -->")) {
   html = replaceBlock(html, "FEATURES", renderFeaturesHtml(features));
 }
