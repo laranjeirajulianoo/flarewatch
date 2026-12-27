@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { invalidateStatusCache } from "../cache.js";
-import { checkSingleMonitor, runCronCycle } from "../checker.js";
+import { checkSingleMonitor, getMinIntervalSec, runCronCycle } from "../checker.js";
 import { decryptMonitorHeaders, encryptMonitorHeaders } from "../crypto.js";
 import { parsePagination } from "../middleware/auth.js";
 import {
@@ -474,8 +474,9 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
     requestHeadersStored = await encryptMonitorHeaders(c.env, id, headersCheck.json);
   }
 
+  const minInterval = getMinIntervalSec(c.env);
   const expectedStatus = Math.min(Math.max(Number(body.expected_status ?? 200), 100), 599);
-  const intervalSec = Math.min(Math.max(Number(body.interval_sec ?? 60), 30), 86400);
+  const intervalSec = Math.min(Math.max(Number(body.interval_sec ?? 60), minInterval), 86400);
   const graceSec = Math.min(Math.max(Number(body.grace_sec ?? 60), 0), 86400);
   const failureThreshold = Math.min(Math.max(Math.round(Number(body.failure_threshold ?? 2) || 2), 1), 10);
   const isPublic = body.is_public === 0 || body.is_public === false ? 0 : 1;
@@ -554,8 +555,9 @@ adminMonitorRoutes.patch("/api/admin/monitors/:id", async (c) => {
     params.push(name);
   }
   if (body.interval_sec !== undefined) {
+    const minInterval = getMinIntervalSec(c.env);
     sets.push("interval_sec = ?");
-    params.push(Math.min(Math.max(Number(body.interval_sec ?? 60), 30), 86400));
+    params.push(Math.min(Math.max(Number(body.interval_sec ?? 60), minInterval), 86400));
   }
   if (body.grace_sec !== undefined) {
     sets.push("grace_sec = ?");

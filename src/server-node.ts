@@ -33,6 +33,7 @@ const env: Env = {
   HISTORY_RETENTION_DAYS: process.env.HISTORY_RETENTION_DAYS,
   INCIDENT_RETENTION_DAYS: process.env.INCIDENT_RETENTION_DAYS,
   ALERT_REPEAT_MINUTES: process.env.ALERT_REPEAT_MINUTES,
+  MIN_INTERVAL_SEC: String(Math.min(60, Math.max(10, Math.round(CRON_INTERVAL_MS / 1000)))),
   sslLookup: lookupTlsCertExpiryMs,
 };
 

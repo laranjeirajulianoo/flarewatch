@@ -549,3 +549,44 @@ describe("maintenance windows / temporary alert silencing", () => {
     }
   });
 });
+
+import { getMinIntervalSec } from "../src/checker.js";
+
+describe("Workers vs Node minimum interval enforcement", () => {
+  it("clamps interval_sec to 60s by default (Workers) and honors MIN_INTERVAL_SEC in Node mode", async () => {
+    expect(getMinIntervalSec({})).toBe(60);
+    expect(getMinIntervalSec({ MIN_INTERVAL_SEC: "30" })).toBe(30);
+    expect(getMinIntervalSec({ MIN_INTERVAL_SEC: "5" })).toBe(10);
+
+    const h = setup();
+    try {
+      const auth = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+      const workersRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ name: "Workers API", type: "http", url: "https://example.com", interval_sec: 30 }),
+        }),
+        h.env,
+      );
+      const { id: wId } = (await workersRes.json()) as { id: string };
+      const wRow = await h.env.DB.prepare("SELECT interval_sec FROM monitors WHERE id = ?").bind(wId).first<{ interval_sec: number }>();
+      expect(wRow?.interval_sec).toBe(60);
+
+      const nodeEnv: Env = { ...h.env, MIN_INTERVAL_SEC: "30" };
+      const nodeRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ name: "Node API", type: "http", url: "https://example.com", interval_sec: 30 }),
+        }),
+        nodeEnv,
+      );
+      const { id: nId } = (await nodeRes.json()) as { id: string };
+      const nRow = await h.env.DB.prepare("SELECT interval_sec FROM monitors WHERE id = ?").bind(nId).first<{ interval_sec: number }>();
+      expect(nRow?.interval_sec).toBe(30);
+    } finally {
+      h.close();
+    }
+  });
+});

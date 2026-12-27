@@ -24,10 +24,19 @@ Runs from the same TypeScript codebase on **Cloudflare Workers + D1**, standalon
 ## Features
 
 - **HTTP/HTTPS & Heartbeat Monitoring:** Poll endpoints on a schedule (with optional response keyword matching, custom auth headers, and anti-flapping failure threshold) or receive dead-man's switch pings at `/api/ping/:token`.
-- **SSL Certificate Alerts:** Tracks HTTPS certificate expiry via CT logs (cached 24h per domain) and alerts before certificates expire.
-- **Live Web Admin UI (`/admin`):** Create/edit public or private monitors without losing history, inspect detailed per-monitor metrics (`24h`/`7d`/`30d` uptime strips, `Avg/P50/P95/P99` latency charts, MTTR, and raw unsanitized check logs), configure Discord, Slack, Telegram, ntfy.sh, or generic webhooks, customize branding/themes, and copy embeddable SVG status badges (`/badge/:id.svg`) with zero redeploys.
+- **SSL Certificate Alerts:** Tracks HTTPS certificate expiry — via live TLS peer handshake in Node.js/Docker mode, or public CT logs on Cloudflare Workers — and alerts before certificates expire.
+- **Live Web Admin UI (`/admin`):** Create/edit public or private monitors without losing history, silence alerts during planned maintenance, inspect detailed per-monitor metrics (`24h`/`7d`/`30d` uptime strips, `Avg/P50/P95/P99` latency charts, MTTR, and raw unsanitized check logs), configure Discord, Slack, Telegram, ntfy.sh, or generic webhooks (with a persisted retry queue and delivery log), customize branding/themes, and copy embeddable SVG status badges (`/badge/:id.svg`) with zero redeploys.
 - **Hardened Admin Auth:** HMAC-SHA256 signed cookies, per-IP brute-force rate limiting, and optional **Cloudflare Access (Zero Trust)** RS256 JWT SSO.
-- **Portable & Free-Tier Safe:** Bounded cron concurrency, 5s status micro-cache with single-flight coalescing, covering SQLite/D1 indexes, and a ~128 KB minified Node bundle.
+- **Portable & Free-Tier Safe:** Bounded cron concurrency, 5s status micro-cache with single-flight coalescing, covering SQLite/D1 indexes, and a small minified Node bundle.
+
+## Known Limitations & Trade-offs
+
+Toudai is designed to run with **zero VPS** on the Cloudflare Free Tier (or on a single self-hosted Node.js/Docker instance). Understand these trade-offs before relying on it for critical infrastructure:
+
+- **Single point of observation & shared fate:** When deployed on Cloudflare Workers, if Cloudflare itself suffers an outage, Toudai, its status page, and any services you host behind Cloudflare go down together. For mission-critical workloads, run a second independent instance on different infrastructure (e.g. Docker/Node on a separate provider) or pair with an external monitor.
+- **Single vantage point:** Every check runs from one location (a single Cloudflare Worker execution or your single Node/Docker host). Regional routing issues can cause false positives or go unnoticed from other regions.
+- **SSL expiry on Cloudflare Workers uses CT logs:** Workers cannot inspect raw TLS peer certificates from outbound connections, so Workers mode reads public Certificate Transparency logs (CertSpotter primary, `crt.sh` fallback) and uses the latest issued certificate's expiry. That reflects **what was issued**, not necessarily **what the server is currently presenting** (e.g., if a renewed cert was issued but nginx was never reloaded). **Node.js and Docker deployments perform a direct TLS handshake** and read the actual certificate presented by the server.
+- **60-second minimum interval on Cloudflare Workers:** Cloudflare Cron Triggers fire at 1-minute resolution (`* * * * *`), so the minimum real check cadence on Workers is `60s`. Sub-minute intervals (`10s–59s`) are only available in Node.js/Docker mode by lowering `CRON_INTERVAL_MS`.
 
 ## Quickstart (Local Dev)
 

@@ -602,6 +602,15 @@ export async function checkSingleMonitor(
   };
 }
 
+/** Minimum check interval in seconds: 60s on Cloudflare Workers (1-minute cron), lower in Node when CRON_INTERVAL_MS < 60s. */
+export function getMinIntervalSec(env: Pick<Env, "MIN_INTERVAL_SEC">): number {
+  const raw = env.MIN_INTERVAL_SEC?.trim();
+  if (!raw) return 60;
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return 60;
+  return Math.min(Math.max(n, 10), 60);
+}
+
 export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: typeof fetch = fetch): Promise<{
   httpChecked: number;
   heartbeatsChecked: number;
@@ -613,6 +622,7 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   const maxChecks = Math.min(Math.max(Number(env.MAX_CHECKS_PER_CRON || "25"), 1), 40);
   const sslWarnDays = Math.max(Number(env.SSL_WARN_DAYS || "14"), 1);
   const retentionDays = Math.max(Number(env.HISTORY_RETENTION_DAYS || "30"), 7);
+  const minInterval = getMinIntervalSec(env);
 
   // 1. Evaluate active HTTP monitors (ordered by oldest checked first to stay within Free Tier subrequest cap)
   const httpRows = await env.DB.prepare(
@@ -625,7 +635,7 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     .all<MonitorRow>();
 
   const dueMonitors = httpRows.results.filter((m) => {
-    const dueMs = Math.max(m.interval_sec, 60) * 1000;
+    const dueMs = Math.max(m.interval_sec, minInterval) * 1000;
     return !m.last_checked_at || nowMs - m.last_checked_at >= dueMs - 5000;
   });
 
