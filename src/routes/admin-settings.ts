@@ -144,6 +144,21 @@ adminSettingsRoutes.put("/api/admin/settings", async (c) => {
     }
   }
 
+  const changedKeys = Object.keys(body).filter((k) =>
+    [
+      "discord_webhook_url",
+      "generic_webhook_url",
+      "brand_logo_url",
+      "brand_logo_data",
+      "site_title",
+      "hide_admin_link",
+      "theme_preset",
+      "custom_theme_json",
+    ].includes(k),
+  );
+  if (changedKeys.length > 0) {
+    await recordAudit(c.env, "settings.update", "settings", null, changedKeys.join(","));
+  }
   invalidateStatusCache(c.env.DB);
   return c.json({ ok: true });
 });
@@ -191,6 +206,7 @@ adminSettingsRoutes.post("/api/admin/themes", async (c) => {
     .bind(id, check.theme.name, check.theme.mode, raw, now, now)
     .run();
 
+  await recordAudit(c.env, "theme.upsert", "custom_theme", id, check.theme.name);
   return c.json({ ok: true, id: `d1:${id}`, name: check.theme.name }, 201);
 });
 
@@ -200,6 +216,7 @@ adminSettingsRoutes.delete("/api/admin/themes/:id", async (c) => {
   await c.env.DB.prepare("UPDATE settings SET value = 'instrument' WHERE key = 'theme_preset' AND value = ?")
     .bind(`d1:${id}`)
     .run();
+  await recordAudit(c.env, "theme.delete", "custom_theme", id);
   invalidateStatusCache(c.env.DB);
   return c.json({ ok: true });
 });

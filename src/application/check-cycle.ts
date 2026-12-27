@@ -1,4 +1,5 @@
 import { enqueueAlert, processAlertQueue, pruneAlertDeliveriesStatement } from "../alert-queue.js";
+import { pruneAuditLog } from "../audit.js";
 import {
   computeNextMonitorState,
   DAY_MS,
@@ -290,8 +291,8 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff),
     env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
     pruneAlertDeliveriesStatement(env, nowMs - 14 * DAY_MS),
-    env.DB.prepare("DELETE FROM audit_log WHERE ts < ?").bind(incidentCutoff),
   ]);
+  await pruneAuditLog(env, incidentCutoff);
 
   // 5. Optional watchdog ping to a federated peer instance (zero-cost dead-man's switch for Toudai itself)
   await pingPeerWatchdog(env, fetchImpl);

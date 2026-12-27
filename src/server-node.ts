@@ -39,6 +39,8 @@ const env: Env = {
   PEER_VERIFY_TOKEN: process.env.PEER_VERIFY_TOKEN,
   PEER_ALLOWLIST_HOSTS: process.env.PEER_ALLOWLIST_HOSTS,
   COMPACT_LOG_INTERVAL_SEC: process.env.COMPACT_LOG_INTERVAL_SEC,
+  HEARTBEAT_REQUIRE_POST: process.env.HEARTBEAT_REQUIRE_POST,
+  LOCALE: process.env.LOCALE,
   sslLookup: lookupTlsCertExpiryMs,
 };
 

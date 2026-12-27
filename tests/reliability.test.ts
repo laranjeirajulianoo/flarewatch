@@ -1384,6 +1384,53 @@ describe("heartbeat POST enforcement, structured logs, audit log, i18n", () => {
       );
       expect(channel.status).toBe(201);
 
+      const settingsRes = await app.fetch(
+        new Request("http://localhost/api/admin/settings", {
+          method: "PUT",
+          headers: auth,
+          body: JSON.stringify({ site_title: "Acme", discord_webhook_url: "https://discord.com/api/webhooks/1/top-secret-hook" }),
+        }),
+        h.env,
+      );
+      expect(settingsRes.status).toBe(200);
+
+      const themePayload = JSON.stringify({
+        name: "Audit Theme",
+        mode: "dark",
+        dark: {
+          bg: "#111111",
+          surface: "#1a1a1a",
+          surface_subtle: "#222222",
+          border: "#333333",
+          text: "#f5f5f5",
+          text_secondary: "#aaaaaa",
+          accent: "#f26430",
+          teal: "#34a89a",
+          up: "#15803d",
+          down: "#c82829",
+          warn: "#d97706",
+        },
+      });
+      const themeCreate = await app.fetch(
+        new Request("http://localhost/api/admin/themes", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ theme_json: themePayload }),
+        }),
+        h.env,
+      );
+      expect(themeCreate.status).toBe(201);
+      const { id: themeId } = (await themeCreate.json()) as { id: string };
+
+      const themeDelete = await app.fetch(
+        new Request(`http://localhost/api/admin/themes/${encodeURIComponent(themeId)}`, {
+          method: "DELETE",
+          headers: auth,
+        }),
+        h.env,
+      );
+      expect(themeDelete.status).toBe(200);
+
       const res = await app.fetch(new Request("http://localhost/api/admin/audit-log", { headers: auth }), h.env);
       expect(res.status).toBe(200);
       const body = (await res.json()) as {
@@ -1394,9 +1441,13 @@ describe("heartbeat POST enforcement, structured logs, audit log, i18n", () => {
       expect(actions).toContain("monitor.create");
       expect(actions).toContain("monitor.pause");
       expect(actions).toContain("channel.create");
-      expect(body.total).toBeGreaterThanOrEqual(3);
+      expect(actions).toContain("settings.update");
+      expect(actions).toContain("theme.upsert");
+      expect(actions).toContain("theme.delete");
+      expect(body.total).toBeGreaterThanOrEqual(6);
       const serialized = JSON.stringify(body.entries);
       expect(serialized).not.toContain("secret-path");
+      expect(serialized).not.toContain("top-secret-hook");
       expect(serialized).not.toContain("test-admin-secret");
     } finally {
       h.close();

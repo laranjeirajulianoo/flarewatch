@@ -1,3 +1,4 @@
+import { logEvent } from "./log.js";
 import type { Env } from "./types.js";
 
 export interface AuditEntry {
@@ -29,6 +30,15 @@ export async function recordAudit(
       .bind(Date.now(), action, targetType, targetId, detail ? detail.slice(0, 300) : null)
       .run();
   } catch {
-    console.log(JSON.stringify({ event: "audit_log_write_failed", action, target_type: targetType }));
+    logEvent("audit_log_write_failed", { action, target_type: targetType });
+  }
+}
+
+/** Best-effort retention pruning for audit_log (swallows errors if migration 0011 has not run yet). */
+export async function pruneAuditLog(env: Env, cutoffMs: number): Promise<void> {
+  try {
+    await env.DB.prepare("DELETE FROM audit_log WHERE ts < ?").bind(cutoffMs).run();
+  } catch {
+    // Ignore when audit_log table is absent on unmigrated DBs
   }
 }
