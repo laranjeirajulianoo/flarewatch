@@ -9,15 +9,14 @@ export function renderAdminAlertsScript(): string {
       const incEl = document.getElementById('adminIncidents');
       incEl.innerHTML = !incs.length
         ? '<div style="padding:20px;color:var(--text-muted)">No incidents recorded.</div>'
-        : incs.map((i) =>
-            '<div class="inc-row">' +
-              '<div class="inc-top">' +
-                '<div style="display:flex;align-items:center;gap:8px"><strong>' + esc(i.monitor_name) + '</strong><span class="pill ' + (i.resolved_at ? 'up' : 'down') + '">' + (i.resolved_at ? 'Resolved' : 'Ongoing') + '</span></div>' +
-                '<span class="num" style="font-size:12px;color:var(--text-muted)">' + new Date(i.started_at).toLocaleString() + '</span>' +
-              '</div>' +
-              '<div class="inc-sub">' + esc(i.reason || i.kind) + '</div>' +
-            '</div>'
-          ).join('');
+        : incs.map((i) => html\`
+            <div class="inc-row">
+              <div class="inc-top">
+                <div style="display:flex;align-items:center;gap:8px"><strong>\${i.monitor_name}</strong><span class="pill \${i.resolved_at ? 'up' : 'down'}">\${i.resolved_at ? 'Resolved' : 'Ongoing'}</span></div>
+                <span class="num" style="font-size:12px;color:var(--text-muted)">\${new Date(i.started_at).toLocaleString()}</span>
+              </div>
+              <div class="inc-sub">\${i.reason || i.kind}</div>
+            </div>\`).join('');
       renderPager('incidentsPager', data.page || 1, data.totalPages || 1, data.total || 0, 'loadIncidents');
     };
 
@@ -39,16 +38,16 @@ export function renderAdminAlertsScript(): string {
       }
       tbody.innerHTML = list.map((ch) => {
         const active = ch.is_enabled === 1;
-        return '<tr>' +
-          '<td><strong>' + esc(ch.name) + '</strong><span class="target-sub mono">' + esc(ch.url) + '</span></td>' +
-          '<td><span class="pill ' + (ch.type === 'discord' ? 'teal' : 'muted') + '">' + esc(ch.type.toUpperCase()) + '</span></td>' +
-          '<td><span class="pill ' + (active ? 'up' : 'warn') + '"><span class="dot ' + (active ? 'up' : 'warn') + '"></span>' + (active ? 'Active' : 'Paused') + '</span></td>' +
-          '<td style="text-align:right"><div class="actions">' +
-            '<button class="btn-icon ghost" title="Send test alert" aria-label="Send test alert" onclick="testChannel(\\'' + esc(ch.id) + '\\')">' + IC_BELL + '</button>' +
-            '<button class="btn-icon ghost" title="' + (active ? 'Pause channel' : 'Resume channel') + '" aria-label="' + (active ? 'Pause channel' : 'Resume channel') + '" onclick="toggleChannel(\\'' + esc(ch.id) + '\\',' + (active ? 0 : 1) + ')">' + (active ? IC_PAUSE : IC_PLAY) + '</button>' +
-            '<button class="btn-icon danger" title="Delete channel" aria-label="Delete channel" onclick="deleteChannel(\\'' + esc(ch.id) + '\\')">' + IC_TRASH + '</button>' +
-          '</div></td>' +
-        '</tr>';
+        return html\`<tr>
+          <td><strong>\${ch.name}</strong><span class="target-sub mono">\${ch.url}</span></td>
+          <td><span class="pill \${ch.type === 'discord' ? 'teal' : 'muted'}">\${String(ch.type).toUpperCase()}</span></td>
+          <td><span class="pill \${active ? 'up' : 'warn'}"><span class="dot \${active ? 'up' : 'warn'}"></span>\${active ? 'Active' : 'Paused'}</span></td>
+          <td style="text-align:right"><div class="actions">
+            <button class="btn-icon ghost" title="Send test alert" aria-label="Send test alert" onclick="testChannel('\${ch.id}')">\${raw(IC_BELL)}</button>
+            <button class="btn-icon ghost" title="\${active ? 'Pause channel' : 'Resume channel'}" aria-label="\${active ? 'Pause channel' : 'Resume channel'}" onclick="toggleChannel('\${ch.id}',\${active ? 0 : 1})">\${raw(active ? IC_PAUSE : IC_PLAY)}</button>
+            <button class="btn-icon danger" title="Delete channel" aria-label="Delete channel" onclick="deleteChannel('\${ch.id}')">\${raw(IC_TRASH)}</button>
+          </div></td>
+        </tr>\`;
       }).join('');
     };
 
@@ -72,15 +71,12 @@ export function renderAdminAlertsScript(): string {
           : d.status === 'sent' ? 'Delivered ' + fmtRelTime(d.delivered_at || d.updated_at)
           : d.status === 'failed' ? 'Failed after ' + d.attempts + ' attempt(s)'
           : 'Superseded by recovery';
-        return '<tr>' +
-          '<td><strong>' + esc(String(d.event).replace('_', ' ').toUpperCase()) + '</strong><span class="target-sub">' + esc(d.monitor_name || 'Deleted monitor') + ' · ' + esc(fmtRelTime(d.created_at)) + '</span></td>' +
-          '<td>' + esc(d.channel_name) + '</td>' +
-          '<td><span class="pill ' + (pillFor[d.status] || 'muted') + '">' + esc(label) + '</span>' +
-            (d.last_error && d.status !== 'sent' ? '<span class="target-sub mono">' + esc(d.last_error) + '</span>' : '') + '</td>' +
-          '<td style="text-align:right">' + (d.status === 'failed'
-            ? '<button class="btn" type="button" onclick="retryDelivery(' + Number(d.id) + ')">Retry</button>'
-            : '') + '</td>' +
-        '</tr>';
+        return html\`<tr>
+          <td><strong>\${String(d.event).replace('_', ' ').toUpperCase()}</strong><span class="target-sub">\${d.monitor_name || 'Deleted monitor'} · \${fmtRelTime(d.created_at)}</span></td>
+          <td>\${d.channel_name}</td>
+          <td><span class="pill \${pillFor[d.status] || 'muted'}">\${label}</span>\${d.last_error && d.status !== 'sent' ? raw(html\`<span class="target-sub mono">\${d.last_error}</span>\`) : ''}</td>
+          <td style="text-align:right">\${d.status === 'failed' ? raw(html\`<button class="btn" type="button" onclick="retryDelivery(\${Number(d.id)})">Retry</button>\`) : ''}</td>
+        </tr>\`;
       }).join('');
     };
     window.retryDelivery = async (id) => {

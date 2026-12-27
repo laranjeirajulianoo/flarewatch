@@ -20,6 +20,17 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
   const { copyIcon, editIcon, pauseIcon, playIcon, trashIcon } = icons;
   return `
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    // Client mirror of src/ui/html.ts: interpolations are escaped by default;
+    // raw() is only for trusted fragments (icons, already-built markup).
+    const RAW_HTML = Symbol('RawHtml');
+    const raw = (trusted) => ({ [RAW_HTML]: true, value: String(trusted ?? '') });
+    const serializeHtml = (v) => {
+      if (v == null || v === false || v === true) return '';
+      if (Array.isArray(v)) return v.map(serializeHtml).join('');
+      if (typeof v === 'object' && RAW_HTML in v) return v.value;
+      return esc(v);
+    };
+    const html = (strings, ...values) => strings.reduce((out, part, i) => out + part + (i < values.length ? serializeHtml(values[i]) : ''), '');
     const IC_COPY = ${JSON.stringify(copyIcon)};
     const IC_EDIT = ${JSON.stringify(editIcon)};
     const IC_SHIELD = ${JSON.stringify(ICONS.shield)};
