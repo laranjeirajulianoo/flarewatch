@@ -15,9 +15,9 @@
     "build:node": "pnpm run build:themes && esbuild src/server-node.ts --bundle --minify --target=node22 --platform=node --format=esm --external:node:sqlite --outfile=dist/server-node.mjs",
     "start:node": "pnpm run build:node && node dist/server-node.mjs",
     "dev": "pnpm run build:themes && wrangler dev --local --port 8787",
-    "deploy": "pnpm run build:themes && wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply toudai-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply toudai-db --remote",
+    "deploy": "pnpm run build:themes && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "typecheck": "pnpm run build:themes && tsc --noEmit",
     "lint": "biome check src tests scripts",
     "arch:check": "depcruise src --config .dependency-cruiser.cjs",
@@ -43,5 +43,15 @@
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.6.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_TOKEN": {
+        "description": "Secret token required to sign in at `/admin`. Generate a random value with `openssl rand -base64 36`."
+      },
+      "SITE_TITLE": {
+        "description": "Public status page title (can also be changed later under `/admin` → Appearance)."
+      }
+    }
   }
 }
