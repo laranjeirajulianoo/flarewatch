@@ -4,6 +4,7 @@ import { executePeerProbe } from "../application/peer-probe-service.js";
 import { getMonitorBadgeSvg, getPublicStatusPayload, loadBranding } from "../application/status-service.js";
 import { invalidateStatusCache } from "../cache.js";
 import { recordHeartbeatPing } from "../checker.js";
+import { resolveLocale } from "../i18n/index.js";
 import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "../login-limit.js";
 import { COOKIE_NAME, isAdminAuthorized } from "../middleware/auth.js";
 import { parseMaxLogoBytes, timingSafeEqualStr, validateLogoDataUri } from "../security.js";
@@ -42,7 +43,9 @@ publicRoutes.get("/brand/logo", async (c) => {
 
 publicRoutes.get("/", async (c) => {
   const brand = await loadBranding(c.env);
-  return c.html(renderStatusPage(brand.siteTitle, brand.theme, brand.logoUrl, brand.hideAdminLink));
+  return c.html(
+    renderStatusPage(brand.siteTitle, brand.theme, brand.logoUrl, brand.hideAdminLink, resolveLocale(c.env.LOCALE)),
+  );
 });
 
 publicRoutes.get("/admin", async (c) => {
@@ -50,7 +53,7 @@ publicRoutes.get("/admin", async (c) => {
     loadBranding(c.env),
     isAdminAuthorized(c, getCookie(c, COOKIE_NAME)),
   ]);
-  return c.html(renderAdminPage(brand.siteTitle, authed, brand.theme, brand.logoUrl));
+  return c.html(renderAdminPage(brand.siteTitle, authed, brand.theme, brand.logoUrl, resolveLocale(c.env.LOCALE)));
 });
 
 publicRoutes.get("/api/status", async (c) => {
@@ -67,9 +70,18 @@ publicRoutes.get("/api/status", async (c) => {
 const ALLOWED_PING_METHODS = new Set(["GET", "POST", "HEAD"]);
 
 async function handleHeartbeatPing(c: Context<{ Bindings: Env }>, token: string) {
-  if (!ALLOWED_PING_METHODS.has(c.req.method.toUpperCase())) {
+  const method = c.req.method.toUpperCase();
+  if (!ALLOWED_PING_METHODS.has(method)) {
     c.header("Allow", "GET, POST, HEAD");
     return c.json({ ok: false, error: "Method not allowed" }, 405);
+  }
+  const requirePost = ["1", "true"].includes((c.env.HEARTBEAT_REQUIRE_POST || "").trim().toLowerCase());
+  if (requirePost && method !== "POST") {
+    c.header("Allow", "POST");
+    return c.json(
+      { ok: false, error: "Heartbeat pings require POST (HEARTBEAT_REQUIRE_POST is enabled)" },
+      405,
+    );
   }
   c.header("Cache-Control", "no-store");
   c.header("X-Robots-Tag", "noindex");

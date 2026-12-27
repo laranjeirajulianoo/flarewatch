@@ -13,11 +13,11 @@ export function renderAdminMonitorDetailScript(): string {
       document.getElementById('detailStatusDot').className = 'dot' + (dotCls ? ' ' + dotCls : '');
 
       const pillCls = m.is_paused ? 'warn' : (m.status === 'pending' ? 'muted' : m.status);
-      const pillTxt = m.is_paused ? 'Paused' : (m.status === 'up' ? 'Up' : m.status === 'down' ? 'Down' : 'Pending');
+      const pillTxt = m.is_paused ? L.paused : (m.status === 'up' ? L.up : m.status === 'down' ? L.down : L.pending);
       document.getElementById('detailStatusPill').innerHTML = html\`<span class="pill \${pillCls}"><span class="dot \${pillCls}"></span>\${pillTxt}</span>\`;
       document.getElementById('detailVisibilityPill').innerHTML = m.is_public === 0
-        ? '<span class="pill private">Private</span>'
-        : '<span class="pill teal">Public</span>';
+        ? '<span class="pill private">' + L.private + '</span>'
+        : '<span class="pill teal">' + L.public + '</span>';
       document.getElementById('detailTypePill').innerHTML = html\`<span class="pill \${isHb ? 'teal' : 'muted'} mono">\${String(m.type).toUpperCase()}</span>\`;
 
       const subEl = document.getElementById('detailSub');
@@ -228,7 +228,7 @@ export function renderAdminMonitorDetailScript(): string {
           return html\`<div class="inc-row">
             <div class="inc-top">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <span class="pill \${isOpen ? 'down' : 'up'}"><span class="dot \${isOpen ? 'down' : 'up'}"></span>\${isOpen ? 'Ongoing' : 'Resolved'}</span>
+                <span class="pill \${isOpen ? 'down' : 'up'}"><span class="dot \${isOpen ? 'down' : 'up'}"></span>\${isOpen ? L.ongoing : L.resolved}</span>
                 <span class="mono num" style="font-size:12px;font-weight:500;\${isOpen ? 'color:var(--down)' : ''}">\${isOpen ? 'Elapsed ' : 'Duration '}\${fmtDurationMs(i.duration_ms)}</span>
               </div>
               <span class="mono num" style="font-size:11.5px;color:var(--text-secondary)">\${fmtUtcShort(i.started_at)} UTC</span>

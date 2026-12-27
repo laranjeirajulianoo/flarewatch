@@ -1273,3 +1273,174 @@ describe("edge security headers, health endpoint, ping hardening, and import bod
 });
 
 
+
+describe("heartbeat POST enforcement, structured logs, audit log, i18n", () => {
+  async function seedHeartbeat(env: Env): Promise<void> {
+    await env.DB.prepare(
+      `INSERT INTO monitors (id, name, type, ping_token, interval_sec, grace_sec, is_public, is_paused, status, created_at, updated_at)
+       VALUES ('hb1', 'Nightly Backup', 'heartbeat', 'hb-secret-tok', 3600, 300, 0, 0, 'pending', ?, ?)`,
+    )
+      .bind(T0, T0)
+      .run();
+  }
+
+  it("rejects GET/HEAD pings with 405 when HEARTBEAT_REQUIRE_POST is on, accepts POST header token", async () => {
+    const h = setup();
+    try {
+      await seedHeartbeat(h.env);
+      const strict: Env = { ...h.env, HEARTBEAT_REQUIRE_POST: "1" };
+      const getRes = await app.fetch(new Request("http://localhost/api/ping/hb-secret-tok"), strict);
+      expect(getRes.status).toBe(405);
+      expect(getRes.headers.get("allow")).toBe("POST");
+      const headRes = await app.fetch(
+        new Request("http://localhost/api/ping/hb-secret-tok", { method: "HEAD" }),
+        strict,
+      );
+      expect(headRes.status).toBe(405);
+      const postRes = await app.fetch(
+        new Request("http://localhost/api/ping", {
+          method: "POST",
+          headers: { authorization: "Bearer hb-secret-tok" },
+        }),
+        strict,
+      );
+      expect(postRes.status).toBe(200);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("keeps GET pings working by default (flag off)", async () => {
+    const h = setup();
+    try {
+      await seedHeartbeat(h.env);
+      const res = await app.fetch(new Request("http://localhost/api/ping/hb-secret-tok"), h.env);
+      expect(res.status).toBe(200);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("emits parseable JSON log lines for cycle boundaries and transitions", async () => {
+    const h = setup();
+    const lines: string[] = [];
+    const orig = console.log;
+    console.log = (...args: unknown[]) => lines.push(args.map(String).join(" "));
+    try {
+      await seed(h.env);
+      h.setTargetUp(false);
+      await runCronCycle(h.env, T0 + MIN, h.fetchImpl);
+    } finally {
+      console.log = orig;
+      h.close();
+    }
+    const events = lines.map((l) => JSON.parse(l) as { event: string; [k: string]: unknown });
+    const names = events.map((e) => e.event);
+    expect(names).toContain("check_cycle_start");
+    expect(names).toContain("check_cycle_finish");
+    expect(names).toContain("monitor_transition");
+    expect(names).toContain("alert_dispatch");
+    const finish = events.find((e) => e.event === "check_cycle_finish");
+    expect(typeof finish?.duration_ms).toBe("number");
+    expect(finish?.httpChecked).toBe(1);
+    const transition = events.find((e) => e.event === "monitor_transition");
+    expect(transition).toMatchObject({ monitor_id: "m1", from: "up", to: "down" });
+    for (const e of events) expect(typeof e.ts).toBe("string");
+  });
+
+  it("records admin mutations in the audit log and serves them behind auth, secret-free", async () => {
+    const h = setup();
+    try {
+      const auth = { authorization: `Bearer ${h.env.ADMIN_TOKEN}`, "content-type": "application/json" };
+      const unauth = await app.fetch(new Request("http://localhost/api/admin/audit-log"), h.env);
+      expect(unauth.status).toBe(401);
+
+      const created = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ name: "API", url: "https://api.example.com/health" }),
+        }),
+        h.env,
+      );
+      expect(created.status).toBe(201);
+      const { id } = (await created.json()) as { id: string };
+
+      await app.fetch(
+        new Request(`http://localhost/api/admin/monitors/${id}`, {
+          method: "PATCH",
+          headers: auth,
+          body: JSON.stringify({ is_paused: 1 }),
+        }),
+        h.env,
+      );
+      const channel = await app.fetch(
+        new Request("http://localhost/api/admin/alerts", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ name: "Ops", type: "generic", url: "https://hooks.example.com/secret-path" }),
+        }),
+        h.env,
+      );
+      expect(channel.status).toBe(201);
+
+      const res = await app.fetch(new Request("http://localhost/api/admin/audit-log", { headers: auth }), h.env);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        entries: Array<{ action: string; target_id: string | null; detail: string | null }>;
+        total: number;
+      };
+      const actions = body.entries.map((e) => e.action);
+      expect(actions).toContain("monitor.create");
+      expect(actions).toContain("monitor.pause");
+      expect(actions).toContain("channel.create");
+      expect(body.total).toBeGreaterThanOrEqual(3);
+      const serialized = JSON.stringify(body.entries);
+      expect(serialized).not.toContain("secret-path");
+      expect(serialized).not.toContain("test-admin-secret");
+    } finally {
+      h.close();
+    }
+  });
+
+  it("i18n registry has en/pt-BR/es, resolves and falls back to English", async () => {
+    const { LOCALES, localeRegistry, resolveLocale, stringsFor } = await import("../src/i18n/index.js");
+    const { en } = await import("../src/i18n/en.js");
+    expect(LOCALES).toEqual(expect.arrayContaining(["en", "pt-BR", "es"]));
+    expect(resolveLocale("pt_br")).toBe("pt-BR");
+    expect(resolveLocale("es-ES")).toBe("es");
+    expect(resolveLocale("xx-YY")).toBe("en");
+    expect(resolveLocale(undefined)).toBe("en");
+    expect(stringsFor("pt-BR").navMonitors).toBe("Monitores");
+    expect(stringsFor("en").navMonitors).toBe("Monitors");
+    // Missing key in a locale falls back to the English string.
+    const esMessages = localeRegistry.es.messages as Record<string, string | undefined>;
+    const saved = esMessages.navMonitors;
+    delete esMessages.navMonitors;
+    try {
+      expect(stringsFor("es").navMonitors).toBe(en.navMonitors);
+    } finally {
+      esMessages.navMonitors = saved;
+    }
+    const key: import("../src/i18n/index.js").MessageKey = "navMonitors";
+    expect(stringsFor("es")[key]).toBe(saved);
+  });
+
+  it("renders pt-BR and es pages with correct lang, default stays English", async () => {
+    const { renderStatusPage } = await import("../src/ui/status-page.js");
+    const { renderAdminPage } = await import("../src/ui/admin-page.js");
+    const pt = renderStatusPage("Status", undefined, null, false, "pt-BR");
+    expect(pt).toContain('<html lang="pt-BR">');
+    expect(pt).toContain("Serviços");
+    const es = renderStatusPage("Status", undefined, null, false, "es");
+    expect(es).toContain('<html lang="es">');
+    expect(es).toContain("Servicios");
+    const enPage = renderStatusPage("Status", undefined, null, false);
+    expect(enPage).toContain('<html lang="en">');
+    expect(enPage).toContain("Services");
+    const adminPt = renderAdminPage("Status", true, undefined, null, "pt-BR");
+    expect(adminPt).toContain('<html lang="pt-BR">');
+    expect(adminPt).toContain("Monitores");
+    expect(adminPt).toContain("Incidentes");
+  });
+});

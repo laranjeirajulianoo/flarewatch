@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { getMonitorMetrics, listAdminMonitors } from "../application/monitor-metrics-service.js";
+import { recordAudit } from "../audit.js";
 import { invalidateStatusCache } from "../cache.js";
 import { checkSingleMonitor, getMinIntervalSec, runCronCycle } from "../checker.js";
 import { encryptMonitorHeaders } from "../crypto.js";
@@ -131,6 +132,7 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
     )
     .run();
 
+  await recordAudit(c.env, "monitor.create", "monitor", id, name);
   invalidateStatusCache(c.env.DB);
   return c.json({ ok: true, id, ping_token: pingToken }, 201);
 });
@@ -238,13 +240,26 @@ adminMonitorRoutes.patch("/api/admin/monitors/:id", async (c) => {
 
   await c.env.DB.prepare(`UPDATE monitors SET ${sets.join(", ")} WHERE id = ?`).bind(...params).run();
 
+  const action =
+    body.is_paused !== undefined
+      ? body.is_paused
+        ? "monitor.pause"
+        : "monitor.resume"
+      : body.silence_minutes !== undefined || body.silenced_until !== undefined
+        ? "monitor.silence"
+        : "monitor.update";
+  await recordAudit(c.env, action, "monitor", id, existing.name);
   invalidateStatusCache(c.env.DB);
   return c.json({ ok: true });
 });
 
 adminMonitorRoutes.delete("/api/admin/monitors/:id", async (c) => {
   const id = c.req.param("id");
+  const existing = await c.env.DB.prepare("SELECT name FROM monitors WHERE id = ?")
+    .bind(id)
+    .first<{ name: string }>();
   await c.env.DB.prepare("DELETE FROM monitors WHERE id = ?").bind(id).run();
+  await recordAudit(c.env, "monitor.delete", "monitor", id, existing?.name);
   invalidateStatusCache(c.env.DB);
   return c.json({ ok: true });
 });

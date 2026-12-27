@@ -22,6 +22,10 @@ export interface Env {
   PEER_VERIFY_TOKEN?: string;
   PEER_ALLOWLIST_HOSTS?: string;
   COMPACT_LOG_INTERVAL_SEC?: string;
+  /** "1"/"true": reject GET/HEAD heartbeat pings (405); POST only. Default allows GET for compatibility. */
+  HEARTBEAT_REQUIRE_POST?: string;
+  /** UI locale code from the i18n registry ("en" default, "pt-BR", "es", ...). Unknown values fall back to English. */
+  LOCALE?: string;
   /** Runtime-injected TLS peer cert expiry lookup (Node/Docker). Workers omit this and fall back to CT logs. */
   sslLookup?: (hostname: string, port?: number) => Promise<number | null>;
 }

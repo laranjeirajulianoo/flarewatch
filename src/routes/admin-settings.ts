@@ -5,6 +5,7 @@ import {
   MAX_IMPORT_BYTES,
   readTextWithLimit,
 } from "../application/config-transfer-service.js";
+import { type AuditEntry, recordAudit } from "../audit.js";
 import { invalidateStatusCache } from "../cache.js";
 import { getMinIntervalSec } from "../checker.js";
 import { parsePagination } from "../middleware/auth.js";
@@ -218,5 +219,26 @@ adminSettingsRoutes.post("/api/admin/config/import", async (c) => {
   if (!bodyRead.ok) return c.json({ error: bodyRead.error }, 413);
   const result = await importConfigPayload(c.env, bodyRead.text, c.req.query("format"));
   if (!result.ok) return c.json({ error: result.error }, 400);
+  await recordAudit(c.env, "config.import", "config", null, c.req.query("format") || "native");
   return c.json(result);
+});
+
+adminSettingsRoutes.get("/api/admin/audit-log", async (c) => {
+  const { page, limit, offset } = parsePagination(c.req.query("page"), c.req.query("limit"), 20);
+  const [countRow, rows] = await Promise.all([
+    c.env.DB.prepare("SELECT COUNT(*) AS total FROM audit_log").first<{ total: number }>(),
+    c.env.DB.prepare(
+      "SELECT id, ts, action, target_type, target_id, detail FROM audit_log ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?",
+    )
+      .bind(limit, offset)
+      .all<AuditEntry>(),
+  ]);
+  const total = Number(countRow?.total ?? 0);
+  return c.json({
+    entries: rows.results,
+    total,
+    page,
+    limit,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  });
 });
