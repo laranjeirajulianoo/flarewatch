@@ -47,6 +47,50 @@ const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const CROSS_ORIGIN_STRIP_HEADERS = new Set(["authorization", "cookie", "proxy-authorization"]);
 
+export function classifyNetworkError(err: unknown, timeoutMs: number): string {
+  const msg = err instanceof Error ? err.message : "Network request failed";
+  const cause =
+    err && typeof err === "object" && "cause" in err && err.cause && typeof err.cause === "object"
+      ? (err.cause as { code?: unknown; message?: unknown })
+      : null;
+  const code = cause && typeof cause.code === "string" ? cause.code : "";
+  const causeMsg = cause && typeof cause.message === "string" ? cause.message : "";
+  const combined = `${code} ${msg} ${causeMsg}`.toLowerCase();
+
+  if (combined.includes("abort")) {
+    return `Timed out after ${timeoutMs}ms`;
+  }
+  if (
+    combined.includes("cert_has_expired") ||
+    combined.includes("certificate has expired") ||
+    combined.includes("certificate expired") ||
+    combined.includes("expired certificate")
+  ) {
+    return "SSL certificate expired";
+  }
+  if (
+    combined.includes("err_tls_cert_altname_invalid") ||
+    combined.includes("hostname/ip does not match") ||
+    combined.includes("altname") ||
+    combined.includes("certificate hostname")
+  ) {
+    return "SSL certificate hostname mismatch";
+  }
+  if (
+    combined.includes("self_signed") ||
+    combined.includes("self-signed") ||
+    combined.includes("unable_to_verify_leaf") ||
+    combined.includes("depth_zero_self_signed") ||
+    combined.includes("x509") ||
+    combined.includes("tls") ||
+    combined.includes("certificate") ||
+    combined.includes("ssl")
+  ) {
+    return "SSL/TLS certificate verification failed";
+  }
+  return msg.slice(0, 240);
+}
+
 export async function performHttpCheck(
   monitor: MonitorRow,
   fetchImpl: typeof fetch = fetch,
@@ -172,12 +216,11 @@ export async function performHttpCheck(
     };
   } catch (err) {
     const latencyMs = Date.now() - started;
-    const msg = err instanceof Error ? err.message : "Network request failed";
     return {
       status: "down",
       statusCode: null,
       latencyMs,
-      error: msg.includes("abort") ? `Timed out after ${timeoutMs}ms` : msg.slice(0, 240),
+      error: classifyNetworkError(err, timeoutMs),
     };
   } finally {
     clearTimeout(timer);
@@ -441,6 +484,84 @@ export interface SingleCheckOutcome {
   sslChecked: boolean;
 }
 
+/** Seconds between routine UP rows in check_logs (0 = log every check; positive clamped to 60..3600). */
+export function parseCompactLogIntervalSec(raw: string | undefined): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) return 0;
+  const n = Math.round(Number(trimmed));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(Math.max(n, 60), 3600);
+}
+
+/**
+ * Asks a federated peer instance whether `monitor.url` is reachable from its vantage point.
+ * Returns `"up"` only when the peer responds 200 with `{ status: "up" }`.
+ * Fails open (`"confirm"`) on errors/timeouts so a dead peer never hides a real outage.
+ */
+async function verifyDownWithPeer(
+  env: Pick<Env, "PEER_VERIFY_URL" | "PEER_VERIFY_TOKEN">,
+  monitor: MonitorRow,
+  fetchImpl: typeof fetch,
+): Promise<"up" | "confirm"> {
+  const verifyUrl = env.PEER_VERIFY_URL?.trim();
+  const verifyToken = env.PEER_VERIFY_TOKEN?.trim();
+  if (!verifyUrl || !verifyToken || !monitor.url) return "confirm";
+
+  const check = validateExternalUrl(verifyUrl);
+  if (!check.ok) return "confirm";
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetchImpl(check.url.toString(), {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${verifyToken}`,
+        "User-Agent": TOUDAI_USER_AGENT,
+      },
+      body: JSON.stringify({
+        url: monitor.url,
+        method: monitor.method || "GET",
+        expected_status: monitor.expected_status || 200,
+        expected_body: monitor.expected_body ?? null,
+        timeout_ms: monitor.timeout_ms || 8000,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return "confirm";
+    const data = (await res.json()) as { status?: string };
+    return data.status === "up" ? "up" : "confirm";
+  } catch {
+    return "confirm";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function pingPeerWatchdog(env: Pick<Env, "PEER_HEARTBEAT_URL">, fetchImpl: typeof fetch): Promise<void> {
+  const url = env.PEER_HEARTBEAT_URL?.trim();
+  if (!url) return;
+  const check = validateExternalUrl(url);
+  if (!check.ok) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    await fetchImpl(check.url.toString(), {
+      method: "GET",
+      redirect: "manual",
+      headers: { "User-Agent": TOUDAI_USER_AGENT },
+      signal: controller.signal,
+    });
+  } catch {
+    // Best-effort watchdog ping; never fail the cron cycle
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function evaluateHttpMonitor(
   env: Env,
   monitor: MonitorRow,
@@ -502,14 +623,37 @@ async function evaluateHttpMonitor(
 
   const threshold = Math.min(Math.max(Number(monitor.failure_threshold ?? 2), 1), 10);
   const nextConsecutiveFailures = res.status === "down" ? (monitor.consecutive_failures ?? 0) + 1 : 0;
-  const effectiveStatus: "pending" | "up" | "down" =
+  let effectiveStatus: "pending" | "up" | "down" =
     res.status === "up"
       ? "up"
       : nextConsecutiveFailures >= threshold
         ? "down"
         : monitor.status;
+  let loggedError = res.error;
 
-  await env.DB.batch([
+  if (
+    effectiveStatus === "down" &&
+    monitor.status !== "down" &&
+    env.PEER_VERIFY_URL?.trim() &&
+    env.PEER_VERIFY_TOKEN?.trim()
+  ) {
+    const peerResult = await verifyDownWithPeer(env, monitor, fetchImpl);
+    if (peerResult === "up") {
+      effectiveStatus = monitor.status;
+      loggedError = `Regional failure (peer reports UP): ${res.error || "Check failed"}`;
+    }
+  }
+
+  const compactSec = parseCompactLogIntervalSec(env.COMPACT_LOG_INTERVAL_SEC);
+  const compactMs = compactSec * 1000;
+  const shouldWriteLog =
+    compactSec === 0 ||
+    res.status === "down" ||
+    effectiveStatus !== monitor.status ||
+    monitor.last_checked_at == null ||
+    Math.floor(nowMs / compactMs) !== Math.floor(monitor.last_checked_at / compactMs);
+
+  const stmts: D1PreparedStatement[] = [
     env.DB.prepare(
       `UPDATE monitors
        SET status = ?, consecutive_failures = ?, last_checked_at = ?, last_latency_ms = ?, last_error = ?,
@@ -520,25 +664,30 @@ async function evaluateHttpMonitor(
       nextConsecutiveFailures,
       nowMs,
       res.latencyMs,
-      res.error,
+      loggedError,
       sslExpiresAt,
       sslLastCheckedAt,
       sslAlerted,
       nowMs,
       monitor.id,
     ),
-    env.DB.prepare(
-      `INSERT INTO check_logs (monitor_id, status, status_code, latency_ms, error, checked_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).bind(monitor.id, res.status, res.statusCode, res.latencyMs, res.error, nowMs),
-  ]);
+  ];
+  if (shouldWriteLog) {
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO check_logs (monitor_id, status, status_code, latency_ms, error, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).bind(monitor.id, res.status, res.statusCode, res.latencyMs, loggedError, nowMs),
+    );
+  }
+  await env.DB.batch(stmts);
 
   if (effectiveStatus === "up" || effectiveStatus === "down") {
     await handleStatusTransition(
       env,
       monitor,
       effectiveStatus,
-      res.error || "Check failed",
+      loggedError || "Check failed",
       res.latencyMs,
       nowMs,
       fetchImpl,
@@ -550,7 +699,7 @@ async function evaluateHttpMonitor(
     rawStatus: res.status,
     statusCode: res.statusCode,
     latencyMs: res.latencyMs,
-    error: res.error,
+    error: loggedError,
     checkedAt: nowMs,
     sslChecked,
   };
@@ -691,6 +840,9 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
     pruneAlertDeliveriesStatement(env, nowMs - 14 * DAY_MS),
   ]);
+
+  // 5. Optional watchdog ping to a federated peer instance (zero-cost dead-man's switch for Toudai itself)
+  await pingPeerWatchdog(env, fetchImpl);
 
   return {
     httpChecked,

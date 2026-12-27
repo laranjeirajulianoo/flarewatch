@@ -129,6 +129,17 @@ server {
 }
 ```
 
+## Peer Federation (Zero-Cost Multi-Vantage & Watchdog)
+
+Run two independent Toudai instances (for example, **Cloudflare Workers** + **Docker on a homelab or separate VPS**) to eliminate single-point-of-failure blind spots with zero extra infrastructure:
+
+1. **Mutual watchdog (`PEER_HEARTBEAT_URL`):** Create a Heartbeat monitor on Instance B and set `PEER_HEARTBEAT_URL=https://instance-b.example.com/api/ping/<TOKEN>` on Instance A (and vice versa). Each cron cycle pings the peer; if Cloudflare or your VPS goes down completely, the surviving instance alerts you.
+2. **Quorum down-verification (`PEER_VERIFY_URL` + `PEER_VERIFY_TOKEN`):** Set the same high-entropy `PEER_VERIFY_TOKEN` on both instances and point each instance's `PEER_VERIFY_URL` to the other's `https://<peer>/api/peer/probe`. Before opening a `DOWN` incident, Toudai asks the peer to probe the target URL:
+   - If the peer reports `UP`, the alert is suppressed and logged as `Regional failure (peer reports UP)`.
+   - If the peer confirms `DOWN` — or is unreachable/times out — Toudai fails open and alerts normally.
+
+Both features are 100% opt-in; when `PEER_VERIFY_TOKEN` is unset, `POST /api/peer/probe` returns `404`.
+
 ## Environment Variables Reference
 
 | Variable | Default | Description |
@@ -144,4 +155,9 @@ server {
 | `SSL_WARN_DAYS` | `14` | Days before certificate expiry to trigger an `ssl_expiring` alert |
 | `HISTORY_RETENTION_DAYS` | `30` | Days of `check_logs` kept before automatic cron pruning |
 | `INCIDENT_RETENTION_DAYS` | `90` | Days of resolved `incidents` kept before automatic pruning |
+| `ALERT_REPEAT_MINUTES` | `60` | Minutes between `STILL DOWN` reminders (`0` disables) |
+| `COMPACT_LOG_INTERVAL_SEC` | `0` *(log all)* | When set (`60–3600`), writes routine `UP` `check_logs` at most once per bucket to stretch D1 Free Tier writes |
+| `PEER_HEARTBEAT_URL` | *(unset)* | Optional peer `/api/ping/:token` URL pinged at the end of every cron cycle |
+| `PEER_VERIFY_URL` | *(unset)* | Optional peer `/api/peer/probe` URL queried before declaring a monitor `DOWN` |
+| `PEER_VERIFY_TOKEN` | *(unset)* | Shared Bearer secret enabling `POST /api/peer/probe` and peer down-verification |
 | `PORT` / `HOST` / `DB_PATH` | `8787` / `0.0.0.0` / `./data/toudai.sqlite` | Node.js & Docker standalone server settings |

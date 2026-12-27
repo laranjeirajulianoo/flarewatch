@@ -17,6 +17,10 @@ export interface Env {
   INCIDENT_RETENTION_DAYS?: string;
   ALERT_REPEAT_MINUTES?: string;
   MIN_INTERVAL_SEC?: string;
+  PEER_HEARTBEAT_URL?: string;
+  PEER_VERIFY_URL?: string;
+  PEER_VERIFY_TOKEN?: string;
+  COMPACT_LOG_INTERVAL_SEC?: string;
   /** Runtime-injected TLS peer cert expiry lookup (Node/Docker). Workers omit this and fall back to CT logs. */
   sslLookup?: (hostname: string, port?: number) => Promise<number | null>;
 }

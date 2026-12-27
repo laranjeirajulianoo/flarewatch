@@ -894,3 +894,193 @@ sites:
   });
 });
 
+import { classifyNetworkError, parseCompactLogIntervalSec } from "../src/checker.js";
+
+describe("TLS error classification", () => {
+  it("classifies expired certs, hostname mismatches, generic TLS errors, and timeouts clearly", () => {
+    const expiredCause = Object.assign(new Error("fetch failed"), {
+      cause: { code: "CERT_HAS_EXPIRED", message: "certificate has expired" },
+    });
+    expect(classifyNetworkError(expiredCause, 8000)).toBe("SSL certificate expired");
+    expect(classifyNetworkError(new Error("TLS handshake failed: certificate has expired"), 8000)).toBe(
+      "SSL certificate expired",
+    );
+
+    const altnameCause = Object.assign(new Error("fetch failed"), {
+      cause: { code: "ERR_TLS_CERT_ALTNAME_INVALID", message: "Hostname/IP does not match certificate's altnames" },
+    });
+    expect(classifyNetworkError(altnameCause, 8000)).toBe("SSL certificate hostname mismatch");
+
+    expect(classifyNetworkError(new Error("DEPTH_ZERO_SELF_SIGNED_CERT"), 8000)).toBe(
+      "SSL/TLS certificate verification failed",
+    );
+    expect(classifyNetworkError(new Error("The operation was aborted"), 5000)).toBe("Timed out after 5000ms");
+    expect(classifyNetworkError(new Error("ECONNRESET"), 8000)).toBe("ECONNRESET");
+  });
+});
+
+describe("peer federation (watchdog + quorum down-verification)", () => {
+  it("pings PEER_HEARTBEAT_URL at the end of runCronCycle", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      const pingUrl = "https://peer.example.com/api/ping/watchdog-tok";
+      let pinged = false;
+      const fetchImpl: typeof fetch = async (input, init) => {
+        if (String(input) === pingUrl && init?.method === "GET") {
+          pinged = true;
+          return new Response("ok", { status: 200 });
+        }
+        return h.fetchImpl(input, init);
+      };
+      await runCronCycle({ ...h.env, PEER_HEARTBEAT_URL: pingUrl }, T0, fetchImpl);
+      expect(pinged).toBe(true);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("exposes POST /api/peer/probe only when PEER_VERIFY_TOKEN is configured and enforces auth + SSRF", async () => {
+    const h = setup();
+    try {
+      // 404 when unconfigured
+      const offRes = await app.fetch(
+        new Request("http://localhost/api/peer/probe", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: "https://example.com" }),
+        }),
+        h.env,
+      );
+      expect(offRes.status).toBe(404);
+
+      const peerEnv: Env = { ...h.env, PEER_VERIFY_TOKEN: "shared-peer-secret" };
+
+      // 401 wrong token
+      const unauthRes = await app.fetch(
+        new Request("http://localhost/api/peer/probe", {
+          method: "POST",
+          headers: { authorization: "Bearer wrong", "content-type": "application/json" },
+          body: JSON.stringify({ url: "https://example.com" }),
+        }),
+        peerEnv,
+      );
+      expect(unauthRes.status).toBe(401);
+
+      // 400 SSRF target
+      const ssrfRes = await app.fetch(
+        new Request("http://localhost/api/peer/probe", {
+          method: "POST",
+          headers: { authorization: "Bearer shared-peer-secret", "content-type": "application/json" },
+          body: JSON.stringify({ url: "http://127.0.0.1:8080/internal" }),
+        }),
+        peerEnv,
+      );
+      expect(ssrfRes.status).toBe(400);
+
+      // 200 valid probe
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = async () => new Response("ok", { status: 200 });
+      try {
+        const okRes = await app.fetch(
+          new Request("http://localhost/api/peer/probe", {
+            method: "POST",
+            headers: { authorization: "Bearer shared-peer-secret", "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://example.com", expected_status: 200 }),
+          }),
+          peerEnv,
+        );
+        expect(okRes.status).toBe(200);
+        const data = (await okRes.json()) as { ok: boolean; status: string; statusCode: number };
+        expect(data).toMatchObject({ ok: true, status: "up", statusCode: 200 });
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    } finally {
+      h.close();
+    }
+  });
+
+  it("suppresses false DOWN alert when peer reports UP, and fails open when peer reports DOWN or errors", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      const peerUrl = "https://peer.example.com/api/peer/probe";
+      const fedEnv: Env = { ...h.env, PEER_VERIFY_URL: peerUrl, PEER_VERIFY_TOKEN: "peer-tok" };
+      h.setTargetUp(false);
+
+      // Peer reports UP -> suppress DOWN transition and annotate error
+      let peerMode: "up" | "down" | "error" = "up";
+      const fetchImpl: typeof fetch = async (input, init) => {
+        if (String(input) === peerUrl) {
+          if (peerMode === "error") throw new Error("peer unreachable");
+          return new Response(JSON.stringify({ ok: true, status: peerMode }), { status: 200 });
+        }
+        return h.fetchImpl(input, init);
+      };
+
+      await runCronCycle(fedEnv, T0, fetchImpl);
+      expect(h.hookCalls).toHaveLength(0);
+      const mAfterUp = await h.env.DB.prepare("SELECT status, last_error FROM monitors WHERE id = 'm1'").first<{
+        status: string;
+        last_error: string;
+      }>();
+      expect(mAfterUp?.status).toBe("up");
+      expect(mAfterUp?.last_error).toContain("Regional failure (peer reports UP)");
+
+      // Peer unreachable -> fail open and alert DOWN
+      peerMode = "error";
+      await runCronCycle(fedEnv, T0 + 2 * MIN, fetchImpl);
+      expect(h.hookCalls.map((c) => c.event)).toEqual(["down"]);
+    } finally {
+      h.close();
+    }
+  });
+});
+
+describe("compact check-log mode (D1 Free Tier write optimization)", () => {
+  it("parses COMPACT_LOG_INTERVAL_SEC with 0 default and 60..3600 clamp", () => {
+    expect(parseCompactLogIntervalSec(undefined)).toBe(0);
+    expect(parseCompactLogIntervalSec("0")).toBe(0);
+    expect(parseCompactLogIntervalSec("15")).toBe(60);
+    expect(parseCompactLogIntervalSec("300")).toBe(300);
+    expect(parseCompactLogIntervalSec("9999")).toBe(3600);
+  });
+
+  it("skips redundant steady-state UP logs within the same bucket while always logging DOWN and transitions", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      const compactEnv: Env = { ...h.env, COMPACT_LOG_INTERVAL_SEC: "300" };
+      const bucketStart = Math.floor(T0 / 300_000) * 300_000;
+
+      // First UP check in bucket -> logged
+      await runCronCycle(compactEnv, bucketStart + 10_000, h.fetchImpl);
+      // Second UP check in SAME 5-min bucket (1 min later) -> skipped
+      await runCronCycle(compactEnv, bucketStart + 70_000, h.fetchImpl);
+      // DOWN check inside SAME bucket -> ALWAYS logged
+      h.setTargetUp(false);
+      await runCronCycle(compactEnv, bucketStart + 130_000, h.fetchImpl);
+      // Recovery UP check inside SAME bucket (status transition) -> ALWAYS logged
+      h.setTargetUp(true);
+      await runCronCycle(compactEnv, bucketStart + 190_000, h.fetchImpl);
+      // First UP check in NEXT 5-min bucket -> logged
+      await runCronCycle(compactEnv, bucketStart + 310_000, h.fetchImpl);
+
+      const { results } = await h.env.DB.prepare(
+        "SELECT status, checked_at FROM check_logs WHERE monitor_id = 'm1' ORDER BY checked_at ASC",
+      ).all<{ status: string; checked_at: number }>();
+
+      expect(results.map((r) => [r.status, r.checked_at - bucketStart])).toEqual([
+        ["up", 10_000],
+        ["down", 130_000],
+        ["up", 190_000],
+        ["up", 310_000],
+      ]);
+    } finally {
+      h.close();
+    }
+  });
+});
+
+
