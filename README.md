@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://status.laranjeira.blog"><strong>Live Demo (status.laranjeira.blog)</strong></a> ·
   <a href="https://laranjeirajulianoo.github.io/toudai/"><strong>Interactive Overview &amp; Theme Preview</strong></a> ·
   <a href="docs/DEPLOYMENT.md">Deployment</a> ·
   <a href="docs/USE_CASES.md">Recipes</a> ·

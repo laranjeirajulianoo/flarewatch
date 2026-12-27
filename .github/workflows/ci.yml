@@ -31,6 +31,7 @@ jobs:
       - run: pnpm run verify
       - run: pnpm run test:stress
       - run: pnpm run build:node
+      - run: pnpm exec wrangler deploy --dry-run
 
   docker:
     name: Docker Image Build
