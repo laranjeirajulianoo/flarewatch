@@ -262,3 +262,114 @@ describe("STILL DOWN reminders", () => {
     }
   });
 });
+
+import { performHttpCheck } from "../src/checker.js";
+import type { MonitorRow } from "../src/types.js";
+
+function makeHttpMonitor(overrides: Partial<MonitorRow> = {}): MonitorRow {
+  return {
+    id: "m-redir",
+    name: "Redirect Test",
+    type: "http",
+    url: "https://start.example.com/entry",
+    method: "GET",
+    expected_status: 200,
+    expected_body: null,
+    request_headers: null,
+    timeout_ms: 5000,
+    interval_sec: 60,
+    grace_sec: 60,
+    failure_threshold: 1,
+    consecutive_failures: 0,
+    ping_token: null,
+    check_ssl: 0,
+    ssl_expires_at: null,
+    ssl_last_checked_at: null,
+    ssl_alerted: 0,
+    is_public: 1,
+    is_paused: 0,
+    status: "pending",
+    last_checked_at: null,
+    last_ping_at: null,
+    last_latency_ms: null,
+    last_error: null,
+    created_at: T0,
+    updated_at: T0,
+    ...overrides,
+  };
+}
+
+describe("SSRF-safe redirect following", () => {
+  it("follows valid public redirects up to the limit and strips Authorization across origins", async () => {
+    const seen: Array<{ url: string; auth: string | null }> = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const h = new Headers(init?.headers);
+      seen.push({ url, auth: h.get("authorization") });
+      expect(init?.redirect).toBe("manual");
+      if (url === "https://start.example.com/entry") {
+        return new Response(null, { status: 302, headers: { location: "/same-origin" } });
+      }
+      if (url === "https://start.example.com/same-origin") {
+        return new Response(null, { status: 301, headers: { location: "https://cdn.other.example.com/final" } });
+      }
+      return new Response("ok", { status: 200 });
+    };
+
+    const res = await performHttpCheck(
+      makeHttpMonitor({ request_headers: JSON.stringify({ Authorization: "Bearer secret-token" }) }),
+      fetchImpl,
+    );
+    expect(res.status).toBe("up");
+    expect(res.statusCode).toBe(200);
+    expect(seen).toEqual([
+      { url: "https://start.example.com/entry", auth: "Bearer secret-token" },
+      { url: "https://start.example.com/same-origin", auth: "Bearer secret-token" },
+      { url: "https://cdn.other.example.com/final", auth: null },
+    ]);
+  });
+
+  it("blocks redirects to loopback, private IP, cloud metadata, and non-HTTP schemes", async () => {
+    for (const target of [
+      "http://127.0.0.1:8080/admin",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://localhost/internal",
+      "http://10.0.0.5/secret",
+      "file:///etc/passwd",
+    ]) {
+      let hops = 0;
+      const fetchImpl: typeof fetch = async () => {
+        hops++;
+        return new Response(null, { status: 302, headers: { location: target } });
+      };
+      const res = await performHttpCheck(makeHttpMonitor(), fetchImpl);
+      expect(res.status).toBe("down");
+      expect(res.error).toMatch(/^Redirect blocked:/);
+      expect(hops).toBe(1);
+    }
+  });
+
+  it("stops redirect loops after MAX_REDIRECTS hops", async () => {
+    let hops = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      hops++;
+      return new Response(null, { status: 302, headers: { location: `${String(input)}?h=${hops}` } });
+    };
+    const res = await performHttpCheck(makeHttpMonitor(), fetchImpl);
+    expect(res.status).toBe("down");
+    expect(res.error).toContain("Too many redirects");
+    expect(hops).toBe(6); // initial request + 5 redirects
+  });
+
+  it("succeeds without following when expected_status matches the redirect code", async () => {
+    let hops = 0;
+    const fetchImpl: typeof fetch = async () => {
+      hops++;
+      return new Response(null, { status: 301, headers: { location: "https://other.example.com/" } });
+    };
+    const res = await performHttpCheck(makeHttpMonitor({ expected_status: 301 }), fetchImpl);
+    expect(res.status).toBe("up");
+    expect(res.statusCode).toBe(301);
+    expect(hops).toBe(1);
+  });
+});
