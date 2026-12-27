@@ -33,13 +33,13 @@ export function renderAdminMonitorsScript(): string {
           const pillCls = m.is_paused ? 'warn' : (m.status === 'pending' ? 'muted' : m.status);
           const pillTxt = m.is_paused ? 'Paused' : (m.status === 'up' ? 'Up' : m.status === 'down' ? 'Down' : 'Pending');
           const uptimeHtml = m.uptime_24h != null
-            ? '<span class="num mono" style="font-weight:500;' + (m.status === 'down' || m.uptime_24h < 99 ? 'color:var(--down)' : '') + '">' + Number(m.uptime_24h).toFixed(2) + '%</span>'
+            ? html\`<span class="num mono" style="font-weight:500;\${m.status === 'down' || m.uptime_24h < 99 ? 'color:var(--down)' : ''}">\${Number(m.uptime_24h).toFixed(2)}%</span>\`
             : '';
           let latencyHtml = '';
           if (m.type === 'http' && m.last_latency_ms != null) {
-            latencyHtml = '<span class="num mono" style="font-weight:500;' + (m.status === 'down' ? 'color:var(--down)' : '') + '">' + m.last_latency_ms + ' ms</span>';
+            latencyHtml = html\`<span class="num mono" style="font-weight:500;\${m.status === 'down' ? 'color:var(--down)' : ''}">\${m.last_latency_ms} ms</span>\`;
           } else if (m.type === 'heartbeat' && m.last_ping_at) {
-            latencyHtml = '<span class="num" style="font-size:12px;color:var(--text-secondary)">ping ' + esc(fmtRelTime(m.last_ping_at)) + '</span>';
+            latencyHtml = html\`<span class="num" style="font-size:12px;color:var(--text-secondary)">ping \${fmtRelTime(m.last_ping_at)}</span>\`;
           }
           // SSL badge ONLY when active & available — never renders "—"
           let sslHtml = '';
@@ -47,30 +47,30 @@ export function renderAdminMonitorsScript(): string {
             const days = Math.floor((m.ssl_expires_at - nowMs) / 86400000);
             const sslCls = days < 0 ? 'down' : (days <= 14 ? 'warn' : 'up');
             const sslTxt = days < 0 ? 'Expired' : days + 'd';
-            sslHtml = '<span class="pill ' + sslCls + ' mono num">' + esc(sslTxt) + '</span>';
+            sslHtml = html\`<span class="pill \${sslCls} mono num">\${sslTxt}</span>\`;
           }
           const privBadge = m.is_public === 0 ? '<span class="pill private">Private</span>' : '';
           const isSilenced = m.silenced_until != null && m.silenced_until > nowMs;
           const silenceBadge = isSilenced
-            ? '<span class="pill warn" title="Alerts silenced until ' + esc(fmtUtcShort(m.silenced_until)) + ' UTC">Silenced · ' + esc(fmtDurationMs(m.silenced_until - nowMs)) + '</span>'
+            ? html\`<span class="pill warn" title="Alerts silenced until \${fmtUtcShort(m.silenced_until)} UTC">Silenced · \${fmtDurationMs(m.silenced_until - nowMs)}</span>\`
             : '';
-          return '<tr class="mon-row" onclick="onMonitorRowClick(event,\\'' + esc(m.id) + '\\')">' +
-            '<td><div class="mon-name-row"><button type="button" class="mon-open-btn" onclick="openMonitorDetail(\\'' + esc(m.id) + '\\')">' + esc(m.name) + '</button>' + privBadge + silenceBadge + '</div><span class="target-sub mono">' + esc(m.url || pingUrl || '') + '</span></td>' +
-            '<td><span class="pill ' + (m.type === 'heartbeat' ? 'teal' : 'muted') + ' mono">' + esc(m.type.toUpperCase()) + '</span></td>' +
-            '<td><span class="pill ' + esc(pillCls) + '"><span class="dot ' + esc(pillCls) + '"></span>' + esc(pillTxt) + '</span></td>' +
-            '<td style="text-align:right">' + uptimeHtml + '</td>' +
-            '<td style="text-align:right">' + latencyHtml + '</td>' +
-            '<td>' + sslHtml + '</td>' +
-            '<td style="text-align:right"><div class="actions">' +
-              '<button class="btn-icon ghost" title="View detailed metrics" aria-label="View detailed metrics" onclick="openMonitorDetail(\\'' + esc(m.id) + '\\')">' + IC_CHART + '</button>' +
-              (curlCmd ? '<button class="btn-icon ghost" title="Copy curl command" aria-label="Copy curl" onclick="copyText(\\'' + esc(curlCmd) + '\\',\\'curl command\\')">' + IC_COPY + '</button>' : '') +
-              (badgeMd ? '<button class="btn-icon ghost" title="Copy SVG badge Markdown" aria-label="Copy SVG badge" onclick="copyText(\\'' + esc(badgeMd) + '\\',\\'Badge markdown\\')">' + IC_SHIELD + '</button>' : '') +
-              '<button class="btn-icon ghost" title="' + (isSilenced ? 'End maintenance silence' : 'Silence alerts (maintenance)') + '" aria-label="' + (isSilenced ? 'End maintenance silence' : 'Silence alerts') + '" onclick="silenceMonitor(\\'' + esc(m.id) + '\\',' + (isSilenced ? 'true' : 'false') + ')">' + IC_BELL + '</button>' +
-              '<button class="btn-icon ghost" title="Edit monitor" aria-label="Edit monitor" onclick="openEditMonitor(\\'' + esc(m.id) + '\\')">' + IC_EDIT + '</button>' +
-              '<button class="btn-icon ghost" title="' + (m.is_paused ? 'Resume' : 'Pause') + '" aria-label="' + (m.is_paused ? 'Resume' : 'Pause') + '" onclick="togglePause(\\'' + esc(m.id) + '\\',' + (m.is_paused ? 0 : 1) + ')">' + (m.is_paused ? IC_PLAY : IC_PAUSE) + '</button>' +
-              '<button class="btn-icon danger" title="Delete" aria-label="Delete" onclick="delMonitor(\\'' + esc(m.id) + '\\')">' + IC_TRASH + '</button>' +
-            '</div></td>' +
-          '</tr>';
+          return html\`<tr class="mon-row" onclick="onMonitorRowClick(event,'\${m.id}')">
+            <td><div class="mon-name-row"><button type="button" class="mon-open-btn" onclick="openMonitorDetail('\${m.id}')">\${m.name}</button>\${raw(privBadge)}\${raw(silenceBadge)}</div><span class="target-sub mono">\${m.url || pingUrl || ''}</span></td>
+            <td><span class="pill \${m.type === 'heartbeat' ? 'teal' : 'muted'} mono">\${String(m.type).toUpperCase()}</span></td>
+            <td><span class="pill \${pillCls}"><span class="dot \${pillCls}"></span>\${pillTxt}</span></td>
+            <td style="text-align:right">\${raw(uptimeHtml)}</td>
+            <td style="text-align:right">\${raw(latencyHtml)}</td>
+            <td>\${raw(sslHtml)}</td>
+            <td style="text-align:right"><div class="actions">
+              <button class="btn-icon ghost" title="View detailed metrics" aria-label="View detailed metrics" onclick="openMonitorDetail('\${m.id}')">\${raw(IC_CHART)}</button>
+              \${curlCmd ? raw(html\`<button class="btn-icon ghost" title="Copy curl command" aria-label="Copy curl" onclick="copyText('\${curlCmd}','curl command')">\${raw(IC_COPY)}</button>\`) : ''}
+              \${badgeMd ? raw(html\`<button class="btn-icon ghost" title="Copy SVG badge Markdown" aria-label="Copy SVG badge" onclick="copyText('\${badgeMd}','Badge markdown')">\${raw(IC_SHIELD)}</button>\`) : ''}
+              <button class="btn-icon ghost" title="\${isSilenced ? 'End maintenance silence' : 'Silence alerts (maintenance)'}" aria-label="\${isSilenced ? 'End maintenance silence' : 'Silence alerts'}" onclick="silenceMonitor('\${m.id}',\${isSilenced ? 'true' : 'false'})">\${raw(IC_BELL)}</button>
+              <button class="btn-icon ghost" title="Edit monitor" aria-label="Edit monitor" onclick="openEditMonitor('\${m.id}')">\${raw(IC_EDIT)}</button>
+              <button class="btn-icon ghost" title="\${m.is_paused ? 'Resume' : 'Pause'}" aria-label="\${m.is_paused ? 'Resume' : 'Pause'}" onclick="togglePause('\${m.id}',\${m.is_paused ? 0 : 1})">\${raw(m.is_paused ? IC_PLAY : IC_PAUSE)}</button>
+              <button class="btn-icon danger" title="Delete" aria-label="Delete" onclick="delMonitor('\${m.id}')">\${raw(IC_TRASH)}</button>
+            </div></td>
+          </tr>\`;
         }).join('');
       }
       renderPager('monitorsPager', data.page || 1, data.totalPages || 1, data.total || 0, 'loadMonitors');
@@ -103,12 +103,11 @@ export function renderAdminMonitorsScript(): string {
       const gridLines = [0, 0.33, 0.66, 1].map((f) => {
         const y = (padT + plotH * f).toFixed(1);
         const val = Math.round(yMax * (1 - f));
-        return '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="var(--border)" stroke-width="1"/>' +
-          '<text x="' + (padL - 6) + '" y="' + (Number(y) + 3.5).toFixed(1) + '" text-anchor="end" font-size="10.5" fill="var(--text-secondary)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">' + val + '</text>';
+        return html\`<line x1="\${padL}" y1="\${y}" x2="\${W - padR}" y2="\${y}" stroke="var(--border)" stroke-width="1"/><text x="\${padL - 6}" y="\${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--text-secondary)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">\${val}</text>\`;
       }).join('');
 
       const p95Line = p95Ms != null
-        ? '<line x1="' + padL + '" y1="' + yOf(p95Ms).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + yOf(p95Ms).toFixed(1) + '" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="5 4"/>'
+        ? html\`<line x1="\${padL}" y1="\${yOf(p95Ms).toFixed(1)}" x2="\${W - padR}" y2="\${yOf(p95Ms).toFixed(1)}" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="5 4"/>\`
         : '';
 
       const lineCoords = pts.map((p) => xOf(p.idx).toFixed(1) + ',' + yOf(p.val).toFixed(1));
@@ -126,27 +125,22 @@ export function renderAdminMonitorsScript(): string {
           const cx = xOf(p.idx).toFixed(1);
           const cy = yOf(p.val).toFixed(1);
           const tip = fmtUtcShort(p.b.start_at) + ' UTC · ' + p.b.down + ' failed · avg ' + p.val + 'ms';
-          return '<circle cx="' + cx + '" cy="' + cy + '" r="4.5" fill="var(--down)"><title>' + esc(tip) + '</title></circle>';
+          return html\`<circle cx="\${cx}" cy="\${cy}" r="4.5" fill="var(--down)"><title>\${tip}</title></circle>\`;
         })
         .join('');
 
       const singleDot = pts.length === 1
-        ? '<circle cx="' + firstX + '" cy="' + yOf(pts[0].val).toFixed(1) + '" r="4" fill="var(--teal)"/>'
+        ? html\`<circle cx="\${firstX}" cy="\${yOf(pts[0].val).toFixed(1)}" r="4" fill="var(--teal)"/>\`
         : '';
 
       const ticks = [0, Math.floor((buckets.length - 1) * 0.25), Math.floor((buckets.length - 1) * 0.5), Math.floor((buckets.length - 1) * 0.75), buckets.length - 1]
         .filter((v, i, arr) => v >= 0 && arr.indexOf(v) === i);
       const xLabels = ticks.map((idx, pos) => {
         const lbl = pos === ticks.length - 1 ? 'Now' : fmtAxisTime(buckets[idx].start_at, winKey);
-        return '<span>' + esc(lbl) + '</span>';
+        return html\`<span>\${lbl}</span>\`;
       }).join('');
 
-      return '<svg class="latency-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Response latency chart">' +
-        gridLines + p95Line +
-        (areaPath ? '<path d="' + areaPath + '" fill="var(--teal-soft)"/>' : '') +
-        (pts.length > 1 ? '<path d="' + linePath + '" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' : singleDot) +
-        failDots +
-        '</svg><div class="metric-axis mono" style="padding-left:44px">' + xLabels + '</div>';
+      return html\`<svg class="latency-svg" viewBox="0 0 \${W} \${H}" role="img" aria-label="Response latency chart">\${raw(gridLines)}\${raw(p95Line)}\${areaPath ? raw(html\`<path d="\${areaPath}" fill="var(--teal-soft)"/>\`) : ''}\${pts.length > 1 ? raw(html\`<path d="\${linePath}" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>\`) : raw(singleDot)}\${raw(failDots)}</svg><div class="metric-axis mono" style="padding-left:44px">\${raw(xLabels)}</div>\`;
     }
 
     async function loadDetailMetrics() {
@@ -193,13 +187,13 @@ export function renderAdminMonitorsScript(): string {
           const codeCls = isHb ? 'muted' : (isUp ? 'up' : 'down');
           const latTxt = l.latency_ms != null ? l.latency_ms.toLocaleString() + ' ms' : '';
           const msgTxt = l.error ? l.error : (isHb ? 'Heartbeat received on schedule' : 'OK');
-          return '<tr>' +
-            '<td class="mono num" style="color:var(--text-secondary);white-space:nowrap">' + esc(fmtUtcShort(l.checked_at)) + '</td>' +
-            '<td><span class="pill ' + (isUp ? 'up' : 'down') + '"><span class="dot ' + (isUp ? 'up' : 'down') + '"></span>' + statusLbl + '</span></td>' +
-            '<td><span class="code-badge ' + codeCls + ' mono">' + esc(codeTxt) + '</span></td>' +
-            '<td class="mono num" style="text-align:right;font-weight:500;' + (!isUp ? 'color:var(--down)' : '') + '">' + esc(latTxt) + '</td>' +
-            '<td class="' + (!isUp ? 'mono' : '') + '" style="font-size:12px;color:' + (!isUp ? 'var(--down)' : 'var(--text-secondary)') + '">' + esc(msgTxt) + '</td>' +
-          '</tr>';
+          return html\`<tr>
+            <td class="mono num" style="color:var(--text-secondary);white-space:nowrap">\${fmtUtcShort(l.checked_at)}</td>
+            <td><span class="pill \${isUp ? 'up' : 'down'}"><span class="dot \${isUp ? 'up' : 'down'}"></span>\${statusLbl}</span></td>
+            <td><span class="code-badge \${codeCls} mono">\${codeTxt}</span></td>
+            <td class="mono num" style="text-align:right;font-weight:500;\${!isUp ? 'color:var(--down)' : ''}">\${latTxt}</td>
+            <td class="\${!isUp ? 'mono' : ''}" style="font-size:12px;color:\${!isUp ? 'var(--down)' : 'var(--text-secondary)'}">\${msgTxt}</td>
+          </tr>\`;
         }).join('');
       }
       renderPager('detailLogsPager', data.page || 1, data.totalPages || 1, data.total || 0, 'loadDetailLogs');
