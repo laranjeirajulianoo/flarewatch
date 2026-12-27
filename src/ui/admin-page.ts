@@ -401,7 +401,7 @@ export function renderAdminPage(
         <div class="field" id="urlWrap"><label>Target URL</label><input name="url" placeholder="https://example.com" /></div>
         <div class="field-row">
           <div class="field" id="statusWrap"><label>Expected status</label><input name="expected_status" type="number" value="200" /></div>
-          <div class="field"><label>Interval (sec)</label><input name="interval_sec" type="number" value="60" min="30" /></div>
+          <div class="field"><label for="intervalInput">Interval (sec)</label><input id="intervalInput" name="interval_sec" type="number" value="60" min="60" /><div id="intervalHint" style="font-size:11.5px;color:var(--text-muted);margin-top:4px">Min 60s on Cloudflare Workers (1-min cron).</div></div>
           <div class="field hidden" id="graceWrap"><label>Grace period (sec)</label><input name="grace_sec" type="number" value="60" min="0" /></div>
         </div>
         <label class="check-line"><input type="checkbox" name="is_public" checked /> Show on public status page</label>

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { invalidateStatusCache } from "../cache.js";
+import { getMinIntervalSec } from "../checker.js";
 import { parsePagination } from "../middleware/auth.js";
 import { parseMaxLogoBytes, validateExternalUrl, validateLogoDataUri } from "../security.js";
 import { slugifyThemeId, THEME_PRESETS, validateCustomThemeJson } from "../theme.js";
@@ -43,7 +44,11 @@ adminSettingsRoutes.get("/api/admin/settings", async (c) => {
       settings[row.key] = row.value;
     }
   }
-  return c.json({ settings, maxLogoKb: Math.round(parseMaxLogoBytes(c.env.MAX_LOGO_KB) / 1024) });
+  return c.json({
+    settings,
+    maxLogoKb: Math.round(parseMaxLogoBytes(c.env.MAX_LOGO_KB) / 1024),
+    minIntervalSec: getMinIntervalSec(c.env),
+  });
 });
 
 adminSettingsRoutes.put("/api/admin/settings", async (c) => {

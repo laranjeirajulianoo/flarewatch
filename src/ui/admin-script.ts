@@ -928,8 +928,18 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
         loadIncidents(incidentsPage),
         loadAlerts()
       ]);
-      const { settings, maxLogoKb } = await sRes.json();
+      const { settings, maxLogoKb, minIntervalSec } = await sRes.json();
       const { themes: importedThemes } = await tRes.json();
+
+      const minInt = Number(minIntervalSec) || 60;
+      const intInput = document.getElementById('intervalInput');
+      const intHint = document.getElementById('intervalHint');
+      if (intInput) intInput.min = String(minInt);
+      if (intHint) {
+        intHint.textContent = minInt >= 60
+          ? 'Min 60s on Cloudflare Workers (1-min cron).'
+          : 'Min ' + minInt + 's in this Node/Docker runtime.';
+      }
 
       document.getElementById('siteTitleInput').value = settings.site_title || '';
       document.getElementById('brandLogoInput').value = settings.brand_logo_url || '';
