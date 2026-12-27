@@ -411,8 +411,11 @@ async function evaluateHttpMonitor(
   ) {
     sslChecked = true;
     try {
-      const host = new URL(monitor.url).hostname;
-      const exp = await lookupSslExpiryMs(host, fetchImpl);
+      const parsedUrl = new URL(monitor.url);
+      const port = parsedUrl.port ? Number(parsedUrl.port) : 443;
+      const exp = env.sslLookup
+        ? await env.sslLookup(parsedUrl.hostname, port)
+        : await lookupSslExpiryMs(parsedUrl.hostname, fetchImpl);
       sslLastCheckedAt = nowMs;
       if (exp !== null) {
         sslExpiresAt = exp;

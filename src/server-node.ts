@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
+import { lookupTlsCertExpiryMs } from "./adapters/node-tls.js";
 import { createSqliteD1 } from "./adapters/sqlite-d1.js";
 import { runCronCycle } from "./checker.js";
 import { app } from "./index.js";
@@ -32,6 +33,7 @@ const env: Env = {
   HISTORY_RETENTION_DAYS: process.env.HISTORY_RETENTION_DAYS,
   INCIDENT_RETENTION_DAYS: process.env.INCIDENT_RETENTION_DAYS,
   ALERT_REPEAT_MINUTES: process.env.ALERT_REPEAT_MINUTES,
+  sslLookup: lookupTlsCertExpiryMs,
 };
 
 if (!env.ADMIN_TOKEN) {
