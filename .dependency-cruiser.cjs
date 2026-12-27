@@ -42,9 +42,37 @@ module.exports = {
       severity: "error",
       comment: "Core domain modules must not depend on HTTP routes, UI, middleware, or runtime adapters.",
       from: {
-        path: "^src/(checker|alerts|alert-queue|importers|version|security|crypto|session|login-limit|cf-access|theme|cache|types)\\.ts$",
+        path: "^src/(checker|metrics|alerts|alert-queue|importers|version|security|crypto|session|login-limit|cf-access|theme|cache|types)\\.ts$",
       },
       to: { path: "^src/(routes|ui|middleware|adapters|server-node|index)" },
+    },
+    {
+      name: "domain-pure",
+      severity: "error",
+      comment: "src/domain/ must remain pure (no application, infrastructure, interfaces, routes, UI, middleware, or runtime adapters).",
+      from: { path: "^src/domain/" },
+      to: { path: "^src/(application|infrastructure|interfaces|routes|ui|middleware|adapters|server-node|index)" },
+    },
+    {
+      name: "application-isolated",
+      severity: "error",
+      comment: "src/application/ use cases must not depend on HTTP/UI interfaces or concrete runtime adapters.",
+      from: { path: "^src/application/" },
+      to: { path: "^src/(interfaces|routes|ui|adapters|server-node|index)" },
+    },
+    {
+      name: "infrastructure-no-interfaces",
+      severity: "error",
+      comment: "src/infrastructure/ adapters/repositories must never depend on HTTP routes, UI, or app entrypoint.",
+      from: { path: "^src/infrastructure/" },
+      to: { path: "^src/(interfaces|routes|ui|index)" },
+    },
+    {
+      name: "interfaces-no-runtime-adapters",
+      severity: "error",
+      comment: "src/interfaces/ must stay runtime-agnostic and never import Node adapters or server-node.",
+      from: { path: "^src/interfaces/" },
+      to: { path: "^src/(adapters|server-node)" },
     },
   ],
   options: {

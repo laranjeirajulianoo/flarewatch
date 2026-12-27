@@ -21,12 +21,13 @@
     "typecheck": "pnpm run build:themes && tsc --noEmit",
     "lint": "biome check src tests scripts",
     "arch:check": "depcruise src --config .dependency-cruiser.cjs",
+    "arch:guard": "node scripts/arch-guard.mjs",
     "deadcode": "knip",
     "test": "pnpm run build:themes && vitest run tests/core.test.ts tests/reliability.test.ts",
     "test:stress": "pnpm run build:themes && vitest run tests/stress.test.ts",
     "ui:audit": "pnpm run build:node && node scripts/ui-audit.mjs",
     "bench:http": "pnpm run build:node && node scripts/load-bench.mjs",
-    "verify": "pnpm run typecheck && pnpm run lint && pnpm run arch:check && pnpm run deadcode && pnpm test"
+    "verify": "pnpm run typecheck && pnpm run lint && pnpm run arch:check && pnpm run arch:guard && pnpm run deadcode && pnpm test"
   },
   "dependencies": {
     "hono": "^5.0.5"
