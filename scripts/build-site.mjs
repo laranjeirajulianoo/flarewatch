@@ -530,11 +530,9 @@ function renderMarkdownToHtml(markdown, depthPrefix = "../../") {
 
 function renderSidebarHtml(depthPrefix, activePage, editSource = null) {
   const isHome = activePage === "home";
-  const isHub = activePage === "docs-hub";
   const homeHref = isHome ? "#top" : depthPrefix;
   const previewHref = isHome ? "#preview" : `${depthPrefix}#preview`;
   const deployHref = isHome ? "#deploy" : `${depthPrefix}#deploy`;
-  const hubHref = `${depthPrefix}docs/`;
 
   const homeIcon =
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>';
@@ -542,8 +540,6 @@ function renderSidebarHtml(depthPrefix, activePage, editSource = null) {
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/></svg>';
   const rocketIcon =
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>';
-  const bookIcon =
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>';
 
   const topicItems = DOC_TOPICS.map((t) => {
     const active = activePage === t.slug;
@@ -571,7 +567,6 @@ function renderSidebarHtml(depthPrefix, activePage, editSource = null) {
           <div class="side-group">
             <div class="doc-side-title mono">Guides</div>
             <nav class="doc-side-nav" aria-label="Documentation guides">
-              <a class="doc-nav-item${isHub ? " active" : ""}" href="${hubHref}"${isHub ? ' aria-current="page"' : ""}><span class="doc-nav-ic" aria-hidden="true">${bookIcon}</span><span>All Guides</span></a>
 ${topicItems}
             </nav>
           </div>
