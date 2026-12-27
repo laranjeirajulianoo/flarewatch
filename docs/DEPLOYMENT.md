@@ -86,9 +86,20 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-## Option C: Docker Compose (Hardened Self-Hosted)
+## Option C: Docker / Docker Compose (Hardened Self-Hosted)
 
-The container image runs on Node.js Alpine LTS as non-root `USER node` with `read_only` rootfs and a built-in `HEALTHCHECK`:
+Prebuilt multi-arch images (`linux/amd64` and `linux/arm64`) are published to GitHub Container Registry on every `main` update and `v*` release. The container runs on Node.js Alpine as non-root `USER node` with a built-in `HEALTHCHECK`:
+
+```bash
+docker run -d --name toudai --restart unless-stopped \
+  -p 8787:8787 \
+  -v toudai_data:/data \
+  -e ADMIN_TOKEN="$(openssl rand -base64 36)" \
+  --read-only --tmpfs /tmp --security-opt no-new-privileges:true \
+  ghcr.io/laranjeirajulianoo/toudai:latest
+```
+
+Or build locally with Docker Compose:
 
 ```bash
 ADMIN_TOKEN="$(openssl rand -base64 36)" docker compose up -d --build
