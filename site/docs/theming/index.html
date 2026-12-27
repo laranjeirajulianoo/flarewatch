@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Theming &amp; Branding · Toudai Docs</title>
+  <meta name="description" content="5 bundled presets, validated JSON custom themes with zero redeploys, automatic WCAG AA button contrast, theme-aware SVG charts, and logo/favicon uploads." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Theming &amp; Branding · Toudai Docs" />
+  <meta property="og:description" content="5 bundled presets, validated JSON custom themes with zero redeploys, automatic WCAG AA button contrast, theme-aware SVG charts, and logo/favicon uploads." />
+  <meta property="og:url" content="https://laranjeirajulianoo.github.io/toudai/docs/theming/" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%3E%3Crect%20x%3D%220.75%22%20y%3D%220.75%22%20width%3D%2222.5%22%20height%3D%2222.5%22%20rx%3D%225.5%22%20fill%3D%22%23171A18%22%20stroke%3D%22%232F3733%22%20stroke-width%3D%221%22%2F%3E%3Cpath%20d%3D%22M10.4%206.9L20.6%204.1V12.3L10.4%209.5Z%22%20fill%3D%22%23F26430%22%20fill-opacity%3D%220.22%22%2F%3E%3Cpath%20d%3D%22M10.4%207.5L20.6%205.6V10.8L10.4%208.9Z%22%20fill%3D%22%23F26430%22%20fill-opacity%3D%220.45%22%2F%3E%3Cpath%20d%3D%22M8.5%204.2L11.2%206.2H5.8L8.5%204.2Z%22%20fill%3D%22%23F2EFE9%22%2F%3E%3Crect%20x%3D%226.5%22%20y%3D%226.8%22%20width%3D%224%22%20height%3D%222.8%22%20rx%3D%220.6%22%20fill%3D%22%23F26430%22%2F%3E%3Crect%20x%3D%225.4%22%20y%3D%2210.2%22%20width%3D%226.2%22%20height%3D%221.2%22%20rx%3D%220.6%22%20fill%3D%22%23F2EFE9%22%2F%3E%3Cpath%20d%3D%22M6.4%2012H10.6L11.1%2014.6H5.9L6.4%2012Z%22%20fill%3D%22%23F2EFE9%22%2F%3E%3Cpath%20d%3D%22M5.7%2015.7H11.3L11.8%2018.4H5.2L5.7%2015.7Z%22%20fill%3D%22%23F2EFE9%22%2F%3E%3Crect%20x%3D%224%22%20y%3D%2219.3%22%20width%3D%2216%22%20height%3D%221.5%22%20rx%3D%220.75%22%20fill%3D%22%2334A89A%22%2F%3E%3C%2Fsvg%3E" />
+  <link rel="stylesheet" href="../../styles.css?v=6" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("toudai_site_theme");
+      var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../../" title="Toudai home">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5.5" fill="var(--surface-subtle, #171A18)" stroke="#2F3733" stroke-width="1"/>
+          <path d="M10.4 6.9L20.6 4.1V12.3L10.4 9.5Z" fill="var(--accent, #F26430)" fill-opacity="0.22"/>
+          <path d="M10.4 7.5L20.6 5.6V10.8L10.4 8.9Z" fill="var(--accent, #F26430)" fill-opacity="0.45"/>
+          <path d="M8.5 4.2L11.2 6.2H5.8L8.5 4.2Z" fill="var(--text, #F2EFE9)"/>
+          <rect x="6.5" y="6.8" width="4" height="2.8" rx="0.6" fill="var(--accent, #F26430)"/>
+          <rect x="5.4" y="10.2" width="6.2" height="1.2" rx="0.6" fill="var(--text, #F2EFE9)"/>
+          <path d="M6.4 12H10.6L11.1 14.6H5.9L6.4 12Z" fill="var(--text, #F2EFE9)"/>
+          <path d="M5.7 15.7H11.3L11.8 18.4H5.2L5.7 15.7Z" fill="var(--text, #F2EFE9)"/>
+          <rect x="4" y="19.3" width="16" height="1.5" rx="0.75" fill="var(--teal, #34A89A)"/>
+        </svg>
+        <span>Toudai</span>
+        <span class="brand-tag">Docs</span>
+      </a>
+
+      <nav class="header-nav" aria-label="Primary">
+        <a class="nav-link" href="../../#preview">Preview</a>
+        <a class="nav-link active" href="../../docs/">Docs</a>
+        <a class="nav-link" href="../../docs/monitoring/">Monitoring</a>
+        <a class="nav-link" href="../../docs/deploy/">Deploy</a>
+        <a class="nav-link" href="../../docs/security/">Security</a>
+      </nav>
+
+      <div class="header-actions">
+        <button
+          id="page-theme-toggle"
+          class="btn-icon theme-btn"
+          type="button"
+          aria-label="Toggle site dark mode"
+          title="Toggle light/dark mode"
+        >
+          <span class="ic-sun" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </span>
+          <span class="ic-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </span>
+        </button>
+        <a class="btn" href="https://github.com/laranjeirajulianoo/toudai" target="_blank" rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="container doc-layout">
+      <aside class="doc-sidebar" aria-label="Documentation topics">
+        <div class="doc-side-title mono">Guides</div>
+        <nav class="doc-side-nav">
+          <a class="doc-nav-item" href="../monitoring/"><span class="doc-nav-ic" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span><span>Monitoring &amp; Metrics</span></a>
+<a class="doc-nav-item" href="../deploy/"><span class="doc-nav-ic" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span><span>Deployment Guide</span></a>
+<a class="doc-nav-item" href="../security/"><span class="doc-nav-ic" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg></span><span>Security &amp; Auth</span></a>
+<a class="doc-nav-item active" href="../theming/"><span class="doc-nav-ic" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/><circle cx="12" cy="15" r="1"/></svg></span><span>Theming &amp; Branding</span></a>
+<a class="doc-nav-item" href="../architecture/"><span class="doc-nav-ic" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M13 8h4"/><path d="M13 12h4"/></svg></span><span>Architecture &amp; ADRs</span></a>
+        </nav>
+        <div class="doc-side-foot">
+          <a href="../../#preview">Live Preview →</a>
+          <a href="https://github.com/laranjeirajulianoo/toudai/blob/main/docs/THEMING.md" target="_blank" rel="noopener noreferrer">Edit on GitHub ↗</a>
+        </div>
+      </aside>
+
+      <article class="doc-article">
+        <div class="doc-crumb">
+          <a href="../../">Home</a>
+          <span aria-hidden="true">/</span>
+          <a href="../">Docs</a>
+          <span aria-hidden="true">/</span>
+          <span>Theming &amp; Branding</span>
+        </div>
+        <header class="doc-article-head">
+          <p class="section-kicker mono">04 · Design System</p>
+          <h1>Toudai Theming Guide</h1>
+          <p class="doc-lead">5 bundled presets, validated JSON custom themes with zero redeploys, automatic WCAG AA button contrast, theme-aware SVG charts, and logo/favicon uploads.</p>
+        </header>
+        <div class="doc-prose">
+          <p>Toudai ships with <strong>5 built-in themes</strong> and a <strong>safe JSON custom theme engine</strong> designed for solo developers and companies that want a branded status page without touching CSS or redeploying.</p>
+
+<hr class="doc-hr" />
+
+<h2 id="1-built-in-presets">1. Built-in Presets</h2>
+
+<p>Select any preset in <strong>Admin → Settings → Appearance</strong> (stored in Cloudflare D1, applied immediately to <code class="mono">/</code> and <code class="mono">/admin</code>):</p>
+
+<div class="md-table-wrap" tabindex="0"><table class="doc-table"><thead><tr><th>Preset ID</th><th>Mode</th><th>Style</th></tr></thead><tbody><tr><td><code class="mono">instrument</code></td><td>Adaptive (Light + Dark)</td><td>Default Swiss telemetry look: Warm Alabaster / Obsidian-Pine + Signal Copper &amp; Petrol Teal</td></tr><tr><td><code class="mono">corporate</code></td><td>Adaptive (Light + Dark)</td><td>Clean B2B white &amp; slate + royal blue brand accent</td></tr><tr><td><code class="mono">tokyo-night</code></td><td>Dark</td><td>Midnight indigo (<code class="mono">#1a1b26</code>) with cyan &amp; amber</td></tr><tr><td><code class="mono">dracula</code></td><td>Dark</td><td>Classic Dracula graphite (<code class="mono">#282a36</code>)</td></tr><tr><td><code class="mono">catppuccin</code></td><td>Dark</td><td>Catppuccin Mocha (<code class="mono">#1e1e2e</code>) pastel-on-dark</td></tr></tbody></table></div>
+
+<hr class="doc-hr" />
+
+<h2 id="2-creating-a-custom-brand-theme-companies-white-label">2. Creating a Custom Brand Theme (Companies &amp; White-Label)</h2>
+
+<p>For security, Toudai <strong>never executes arbitrary raw CSS</strong>. Instead, custom themes use a strictly validated JSON token file (max 8 KB, strict <code class="mono">#RRGGBB</code> hex colors, <code class="mono">radius</code> between <code class="mono">0px</code> and <code class="mono">20px</code>).</p>
+
+<p>Start by copying <a href="https://github.com/laranjeirajulianoo/toudai/blob/main/templates/custom-theme.template.json" target="_blank" rel="noopener noreferrer"><code class="mono">templates/custom-theme.template.json</code></a>:</p>
+
+<div class="doc-code-block">
+            <div class="doc-code-bar">
+              <span class="mono">json</span>
+              <button type="button" class="btn doc-copy-btn" data-copy-code>Copy</button>
+            </div>
+            <pre tabindex="0"><code class="mono">{
+  &quot;name&quot;: &quot;Acme Corp&quot;,
+  &quot;mode&quot;: &quot;adaptive&quot;,
+  &quot;light&quot;: {
+    &quot;bg&quot;: &quot;#f8fafc&quot;,
+    &quot;surface&quot;: &quot;#ffffff&quot;,
+    &quot;surface_subtle&quot;: &quot;#f1f5f9&quot;,
+    &quot;border&quot;: &quot;#e2e8f0&quot;,
+    &quot;text&quot;: &quot;#0f172a&quot;,
+    &quot;text_secondary&quot;: &quot;#475569&quot;,
+    &quot;accent&quot;: &quot;#2563eb&quot;,
+    &quot;teal&quot;: &quot;#0284c7&quot;,
+    &quot;up&quot;: &quot;#16a34a&quot;,
+    &quot;down&quot;: &quot;#dc2626&quot;,
+    &quot;warn&quot;: &quot;#d97706&quot;,
+    &quot;radius&quot;: &quot;8px&quot;
+  },
+  &quot;dark&quot;: {
+    &quot;bg&quot;: &quot;#0b1120&quot;,
+    &quot;surface&quot;: &quot;#0f172a&quot;,
+    &quot;surface_subtle&quot;: &quot;#1e293b&quot;,
+    &quot;border&quot;: &quot;#263248&quot;,
+    &quot;text&quot;: &quot;#f8fafc&quot;,
+    &quot;text_secondary&quot;: &quot;#94a3b8&quot;,
+    &quot;accent&quot;: &quot;#3b82f6&quot;,
+    &quot;teal&quot;: &quot;#38bdf8&quot;,
+    &quot;up&quot;: &quot;#22c55e&quot;,
+    &quot;down&quot;: &quot;#f87171&quot;,
+    &quot;warn&quot;: &quot;#fbbf24&quot;,
+    &quot;radius&quot;: &quot;8px&quot;
+  }
+}</code></pre>
+          </div>
+
+<h3 id="modes">Modes</h3>
+
+<ul class="doc-list"><li><code class="mono">&quot;adaptive&quot;</code>: Uses <code class="mono">light</code> in Light Mode and <code class="mono">dark</code> in Dark Mode (recommended for public company status pages).</li>
+<li><code class="mono">&quot;dark&quot;</code>: Forces the <code class="mono">dark</code> palette regardless of OS preference (you only need to provide the <code class="mono">dark</code> block).</li>
+<li><code class="mono">&quot;light&quot;</code>: Forces the <code class="mono">light</code> palette regardless of OS preference (you only need to provide the <code class="mono">light</code> block).</li></ul>
+
+<h3 id="token-reference">Token Reference</h3>
+
+<div class="md-table-wrap" tabindex="0"><table class="doc-table"><thead><tr><th>Token</th><th>Role in the UI</th><th>Design Rule</th></tr></thead><tbody><tr><td><code class="mono">bg</code></td><td>Page canvas background</td><td>Keep low-saturation so status colors stand out</td></tr><tr><td><code class="mono">surface</code></td><td>Cards, panels, sidebar, drawer</td><td>Slightly brighter than <code class="mono">bg</code> in both light and dark modes</td></tr><tr><td><code class="mono">surface_subtle</code></td><td>Hover rows, segmented tabs, empty uptime bars</td><td>Subtle step away from <code class="mono">surface</code></td></tr><tr><td><code class="mono">border</code></td><td>1px hairlines between rows and sections</td><td>Low-contrast structural divider</td></tr><tr><td><code class="mono">text</code></td><td>Primary headings, monitor names, numbers</td><td>Maintain <strong>&gt;= 4.5:1</strong> WCAG AA contrast against <code class="mono">surface</code></td></tr><tr><td><code class="mono">text_secondary</code></td><td>Metadata, timestamps, secondary labels</td><td>Maintain <strong>&gt;= 4.5:1</strong> contrast against <code class="mono">surface</code></td></tr><tr><td><code class="mono">accent</code></td><td>Primary CTA button (<code class="mono">+ New monitor</code>, <code class="mono">Save</code>), logo pulse</td><td>Your brand's primary color</td></tr><tr><td><code class="mono">teal</code></td><td>Active nav item, input focus ring, latency sparkline, heartbeat pill</td><td>Your brand's secondary technical accent</td></tr><tr><td><code class="mono">up</code></td><td>Operational dot, uptime bars, resolved badge</td><td>Keep clearly green (never reuse your brand color if it's red/amber)</td></tr><tr><td><code class="mono">down</code></td><td>Outage dot, failed bars, error messages</td><td>Keep clearly red/crimson</td></tr><tr><td><code class="mono">warn</code></td><td>SSL expiring soon (<code class="mono">&lt;= 14d</code>), paused monitor</td><td>Keep clearly amber/ochre</td></tr><tr><td><code class="mono">radius</code></td><td>Corner rounding (<code class="mono">0px</code> to <code class="mono">20px</code>)</td><td><code class="mono">4px–6px</code> for sharp/brutalist, <code class="mono">8px–10px</code> for modern SaaS</td></tr></tbody></table></div>
+
+<hr class="doc-hr" />
+
+<h2 id="3-two-ways-to-add-your-custom-theme">3. Two Ways to Add Your Custom Theme</h2>
+
+<h3 id="option-a-drop-a-json-file-into-themes-git-self-deploy">Option A: Drop a <code class="mono">.json</code> file into <code class="mono">themes/</code> (Git / Self-Deploy)</h3>
+
+<ol class="doc-list"><li>Copy <code class="mono">templates/custom-theme.template.json</code> to <code class="mono">themes/your-brand.json</code>.</li>
+<li>Edit the <code class="mono">id</code>, <code class="mono">name</code>, and hex color tokens.</li>
+<li>Run <code class="mono">pnpm run deploy</code> (which automatically runs <code class="mono">pnpm run build:themes</code>).</li>
+<li>Your theme appears as a selectable preset in <strong>Admin → Appearance</strong>.</li></ol>
+
+<blockquote class="doc-callout"><p><strong>Fail-safe guarantee:</strong> If a file in <code class="mono">themes/</code> has malformed JSON or an invalid color, <code class="mono">build-themes.mjs</code> logs a warning and skips only that file: it never breaks the build or the UI.</p></blockquote>
+
+<h3 id="option-b-import-json-directly-in-admin-zero-redeploy">Option B: Import <code class="mono">.json</code> directly in <code class="mono">/admin</code> (Zero Redeploy)</h3>
+
+<ol class="doc-list"><li>Open <strong><code class="mono">/admin</code> → Appearance</strong>.</li>
+<li>Click <strong><code class="mono">+ Import .json</code></strong> (upload a <code class="mono">.json</code> file) or <strong>Paste JSON</strong> → <strong>Save to theme library</strong>.</li>
+<li>The server strictly validates every hex token (<code class="mono">#RGB</code> / <code class="mono">#RRGGBB</code>) and <code class="mono">radius</code> (<code class="mono">0px–20px</code>) before saving to D1 (<code class="mono">custom_themes</code>).</li>
+<li>Select your imported theme and click <strong>Apply theme</strong>. If a stored theme is ever deleted or corrupted, Toudai automatically falls back to <code class="mono">Instrument</code> without crashing.</li></ol>
+
+<hr class="doc-hr" />
+
+<h2 id="4-dynamic-contrast-telemetry-charts">4. Dynamic Contrast &amp; Telemetry Charts</h2>
+
+<ul class="doc-list"><li><strong>Automatic button contrast (<code class="mono">--accent-fg</code>):</strong> Toudai computes relative luminance for your <code class="mono">accent</code> color and chooses <code class="mono">#ffffff</code> or <code class="mono">#111111</code> automatically so primary CTAs always pass WCAG AA.</li>
+<li><strong>Theme-aware SVG charts:</strong> Both the public sparklines and the <code class="mono">/admin</code> detailed latency charts (<code class="mono">P95</code> dashed line, failure markers, availability buckets) read <code class="mono">var(--teal)</code>, <code class="mono">var(--teal-soft)</code>, <code class="mono">var(--accent)</code>, <code class="mono">var(--border)</code>, <code class="mono">var(--up)</code>, and <code class="mono">var(--down)</code> directly — zero hardcoded colors.</li>
+<li><strong>Brand &amp; Logo:</strong> Under <strong>Admin → Appearance</strong>, customize the status page title, paste a logo URL, or upload a PNG/WebP/JPEG image (auto-compressed client-side to <code class="mono">128×128</code> WebP and served as both header mark and site favicon).</li></ul>
+        </div>
+        <nav class="doc-pager" aria-label="Adjacent guides">
+      <a class="doc-pager-link" href="../security/"><span class="doc-pager-dir">← Previous</span><strong>Security &amp; Auth</strong></a>
+      <a class="doc-pager-link next" href="../architecture/"><span class="doc-pager-dir">Next →</span><strong>Architecture &amp; ADRs</strong></a>
+    </nav>
+      </article>
+
+      <aside class="doc-toc" aria-label="On this page">
+        <div class="doc-toc-title mono">On this page</div>
+        <nav class="doc-toc-nav">
+          <a class="doc-toc-link" href="#1-built-in-presets">1. Built-in Presets</a>
+<a class="doc-toc-link" href="#2-creating-a-custom-brand-theme-companies-white-label">2. Creating a Custom Brand Theme (Companies &amp; White-Label)</a>
+<a class="doc-toc-link sub" href="#modes">Modes</a>
+<a class="doc-toc-link sub" href="#token-reference">Token Reference</a>
+<a class="doc-toc-link" href="#3-two-ways-to-add-your-custom-theme">3. Two Ways to Add Your Custom Theme</a>
+<a class="doc-toc-link sub" href="#option-a-drop-a-json-file-into-themes-git-self-deploy">Option A: Drop a .json file into themes/ (Git / Self-Deploy)</a>
+<a class="doc-toc-link sub" href="#option-b-import-json-directly-in-admin-zero-redeploy">Option B: Import .json directly in /admin (Zero Redeploy)</a>
+<a class="doc-toc-link" href="#4-dynamic-contrast-telemetry-charts">4. Dynamic Contrast &amp; Telemetry Charts</a>
+        </nav>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Toudai · Open-source under the MIT License</span>
+      <div class="footer-links">
+        <a href="../../">Home</a>
+        <a href="../../docs/">Docs</a>
+        <a href="https://github.com/laranjeirajulianoo/toudai" target="_blank" rel="noopener noreferrer">Repository</a>
+        <a href="https://github.com/laranjeirajulianoo/toudai/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../../docs.js?v=6" defer></script>
+</body>
+</html>

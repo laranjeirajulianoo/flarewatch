@@ -1,29 +1,84 @@
-# Use Cases & Recipes
+# Monitoring, Metrics & Recipes
 
-Toudai covers four practical monitoring patterns without needing a dedicated VPS.
+Toudai covers HTTP/HTTPS polling, dead-man's switch heartbeats, SSL expiry alerts, and detailed per-monitor telemetry from a single lightweight runtime.
 
-## 1. Public Status Page for Blogs, APIs, and Indie SaaS
-- Add HTTP/HTTPS monitors in **Admin → Monitors** with `Expected Status` (default `200`) and `Check SSL` enabled.
-- Customize your page title, company logo, theme, and optional `/admin` link visibility under **Admin → Appearance**.
-- Share your custom domain (e.g., `https://status.example.com`) with users; `/api/status` is micro-cached and safe under public traffic bursts.
+## 1. HTTP / HTTPS Monitoring
 
-## 2. "Who Watches the Watcher?" (Monitoring a Self-Hosted VPS)
-If you run Uptime Kuma, Grafana, or personal services on a VPS, hosting your monitor on the same server fails silently when the VPS dies.
-- Run Toudai on Cloudflare Workers Free Tier (completely independent infrastructure).
-- Add an HTTP check against your VPS endpoint **or** a Heartbeat monitor pinged every 5 minutes by a systemd timer on your VPS.
+Create an HTTP/HTTPS monitor in **Admin → Monitors → + New monitor**.
 
-## 3. Cron Jobs, Backups & Dead-Man's Switch (`/api/ping/:token`)
-Create a **Heartbeat** monitor in **Admin → Monitors**, set the expected interval + grace period, copy the generated ping URL, and append it to the end of your job:
+- **Expected status:** Match any HTTP code (`200`, `204`, `301`, etc.).
+- **Response keyword matching:** Optional substring check (bounded to the first `32 KB` of the response body) to catch broken app states that still return `200 OK` — for example `"status":"healthy"`.
+- **Custom request headers:** Attach `Authorization`, API keys, or `Accept` headers via key-value rows or raw mode. Headers are encrypted at rest with **AES-256-GCM** and never exposed on the public status page.
+- **Anti-flapping failure threshold:** Configure `failure_threshold` (`1–10`, default `2`) so a single transient network blip does not open a false incident or wake up your alert channels.
+- **Public vs. Private monitors:** Uncheck **Show on public status page** (`is_public = 0`) to monitor internal APIs, staging services, or admin webhooks privately inside `/admin` with full metrics and alerts.
+
+## 2. Detailed Per-Monitor Metrics (`/admin`)
+
+Click any monitor row (or the chart icon) in **Admin → Monitors** to open its dedicated detail view (`/admin#monitor/<id>`):
+
+- **Window selector (`24h | 7d | 30d`):** Switches KPIs, availability buckets (`48×30m`, `42×4h`, `30×1d`), and latency trends without reloading the page.
+- **KPI Strip (`tabular-nums`):**
+  - **Uptime & Downtime:** Exact availability percentage, total downtime duration, and check count in the active window.
+  - **Latency Percentiles:** Highlights **P95** alongside `Avg`, `P50`, and `P99` (computed via bounded SQL `OFFSET` queries on D1/SQLite).
+  - **Incidents & MTTR:** Count of downtime incidents, ongoing outages, and Mean Time To Recovery.
+  - **SSL Certificate (conditional):** Shown only when SSL checks are enabled on an `https://` monitor; omitted cleanly otherwise so the grid adapts from 4 to 3 columns.
+- **Raw Unsanitized Check Logs:** Paginated table with `All | Errors only` filter showing exact HTTP status codes (`200`, `502`, `ERR`), latency in `ms`, and raw error strings (`Expected HTTP 200, got 502`, `Timed out after 8000ms`).
+- **On-demand Check (`Run check`):** Immediately executes a single-monitor probe (`POST /api/admin/monitors/:id/check-now`) and refreshes metrics, logs, and incidents.
+
+## 3. Heartbeat (Dead-Man's Switch) Recipes
+
+Use **Heartbeat** monitors when a job or private host cannot be polled from the internet — if it stops checking in within `interval_sec + grace_sec`, Toudai opens an incident automatically.
+
+### Crontab Backup Job
 
 ```bash
-# Example crontab: nightly database backup at 03:00
+# Nightly database backup at 03:00 — only pings Toudai if backup succeeds (&&)
 0 3 * * * /usr/local/bin/backup-db.sh && curl -fsS -m 10 "https://status.example.com/api/ping/<YOUR_TOKEN>" > /dev/null
 ```
 
-If the backup script fails or the machine never wakes up, the ping never arrives and Toudai opens an incident and alerts your channels once the grace window expires.
+### "Who Watches the Watcher?" (VPS systemd Timer)
+
+Host Toudai on **Cloudflare Workers Free Tier** (completely independent from your VPS) and ping it every 5 minutes from your server:
+
+```ini
+# /etc/systemd/system/toudai-heartbeat.service
+[Unit]
+Description=Ping Toudai Heartbeat
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/curl -fsS -m 10 https://status.example.com/api/ping/<YOUR_TOKEN>
+```
+
+```ini
+# /etc/systemd/system/toudai-heartbeat.timer
+[Unit]
+Description=Send Toudai heartbeat every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now toudai-heartbeat.timer
+```
+
+> **Tip:** Inside the Heartbeat detail view in `/admin`, Toudai omits HTTP latency charts and SSL cards, focusing instead on cadence (`interval + grace`), last check-in, regularity strip, and a one-click copyable `curl` command.
 
 ## 4. SSL Certificate Expiry Alerts
-Enable **SSL check** on any `https://` monitor. Toudai inspects certificate expiration via CT logs (cached 24h per domain to stay light on subrequests) and dispatches a warning `SSL_WARN_DAYS` (default `14`) days before expiry.
 
-## 5. Multi-Channel Incident Alerts
-Configure multiple Discord, Slack, or generic JSON webhook channels live under **Admin → Alerts** and verify each one with the built-in **Test** button: zero redeploys needed.
+Enable **Alert when SSL expires in ≤ 14 days** on any `https://` monitor. Toudai checks certificate expiry via public Certificate Transparency logs (CertSpotter primary, `crt.sh` fallback, cached 24h per domain with non-blocking failure handling) and fires an `ssl_expiring` alert once the threshold (`SSL_WARN_DAYS`) is crossed.
+
+## 5. Multi-Channel Alerts & Embeddable SVG Badges
+
+- **5 Webhook Providers:** Configure **Discord**, **Slack**, **Telegram**, **ntfy.sh**, or **Generic JSON** webhooks live under **Admin → Alerts** with a built-in **Test** button and zero redeploys. Alerts fire only on state transitions (`UP ↔ DOWN`) and SSL warnings.
+- **SVG Status Badges:** Every public monitor exposes a cacheable badge at `/badge/:id.svg` (one-click Markdown copy from **Admin → Monitors**):
+
+```markdown
+![API Status](https://status.example.com/badge/<MONITOR_ID>.svg)
+```

@@ -88,13 +88,22 @@ Start by copying [`templates/custom-theme.template.json`](../templates/custom-th
 ### Option A: Drop a `.json` file into `themes/` (Git / Self-Deploy)
 1. Copy `templates/custom-theme.template.json` to `themes/your-brand.json`.
 2. Edit the `id`, `name`, and hex color tokens.
-3. Run `npm run deploy` (which automatically runs `npm run build:themes`).
-4. Your theme appears as a selectable card in **Admin → Settings → Appearance**.
+3. Run `pnpm run deploy` (which automatically runs `pnpm run build:themes`).
+4. Your theme appears as a selectable preset in **Admin → Appearance**.
 
 > **Fail-safe guarantee:** If a file in `themes/` has malformed JSON or an invalid color, `build-themes.mjs` logs a warning and skips only that file: it never breaks the build or the UI.
 
 ### Option B: Import `.json` directly in `/admin` (Zero Redeploy)
-1. Open **`/admin` → Settings → Appearance**.
+1. Open **`/admin` → Appearance**.
 2. Click **`+ Import .json`** (upload a `.json` file) or **Paste JSON** → **Save to theme library**.
 3. The server strictly validates every hex token (`#RGB` / `#RRGGBB`) and `radius` (`0px–20px`) before saving to D1 (`custom_themes`).
-4. Click your imported theme card and hit **Apply selected theme**. If a stored theme is ever deleted or corrupted, Toudai automatically falls back to `Instrument` without crashing.
+4. Select your imported theme and click **Apply theme**. If a stored theme is ever deleted or corrupted, Toudai automatically falls back to `Instrument` without crashing.
+
+---
+
+## 4. Dynamic Contrast & Telemetry Charts
+
+- **Automatic button contrast (`--accent-fg`):** Toudai computes relative luminance for your `accent` color and chooses `#ffffff` or `#111111` automatically so primary CTAs always pass WCAG AA.
+- **Theme-aware SVG charts:** Both the public sparklines and the `/admin` detailed latency charts (`P95` dashed line, failure markers, availability buckets) read `var(--teal)`, `var(--teal-soft)`, `var(--accent)`, `var(--border)`, `var(--up)`, and `var(--down)` directly — zero hardcoded colors.
+- **Brand & Logo:** Under **Admin → Appearance**, customize the status page title, paste a logo URL, or upload a PNG/WebP/JPEG image (auto-compressed client-side to `128×128` WebP and served as both header mark and site favicon).
+

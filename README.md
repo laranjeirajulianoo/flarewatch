@@ -46,13 +46,13 @@ Open `http://localhost:8787/` (Public Status Page) and `http://localhost:8787/ad
 
 | Guide | What it covers |
 | :--- | :--- |
-| [Use Cases & Recipes](docs/USE_CASES.md) | Status pages, VPS "watch the watcher", cron heartbeats, SSL alerts |
-| [Deployment Guide](docs/DEPLOYMENT.md) | Cloudflare Workers Free Tier, standalone Node.js, Docker Compose |
-| [Admin Auth & Security](docs/SECURITY_AUTH.md) | Signed sessions, rate limiting, Cloudflare Access SSO, self-hosted proxies |
-| [Theming & Branding](docs/THEMING.md) | Built-in presets, validated JSON custom themes, logo & visibility options |
+| [Monitoring, Metrics & Recipes](docs/USE_CASES.md) | HTTP/HTTPS, Admin detailed metrics (`24h/7d/30d`, P95, MTTR), cron heartbeats, SSL alerts, badges |
+| [Deployment Guide](docs/DEPLOYMENT.md) | Cloudflare Workers Free Tier, standalone Node.js (`systemd`), Docker Compose + reverse proxy |
+| [Admin Auth & Security](docs/SECURITY_AUTH.md) | Signed sessions, rate limiting, Cloudflare Access SSO, SSRF protection, AES-256-GCM headers |
+| [Theming & Branding](docs/THEMING.md) | Built-in presets, validated JSON custom themes, WCAG AA contrast, logo & visibility options |
+| [Architecture & ADRs](docs/ARCHITECTURE.md) | Dual-runtime core, free-tier durability, covering indexes, and Architecture Decision Records |
 | [Brand & Logo Kit](assets/brand/README.md) | Official SVG mark, 24×24 vector grid, palette tokens, `pnpm run logo:sync` |
 | [Design System](DESIGN.md) | Visual tokens, WCAG AA contrast rules, typography, motion, accessibility |
-| [Architecture Decisions](docs/adr/) | ADRs explaining runtime, authentication, and theme engine trade-offs |
 | [Contributing](CONTRIBUTING.md) | Local workflow, architecture boundaries, PR checklist |
 | [Security Policy](SECURITY.md) | Responsible vulnerability reporting and security boundaries |
 
