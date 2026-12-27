@@ -373,3 +373,91 @@ describe("SSRF-safe redirect following", () => {
     expect(hops).toBe(1);
   });
 });
+
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer as createTlsServer } from "node:tls";
+import { lookupTlsCertExpiryMs } from "../src/adapters/node-tls.js";
+import { checkSingleMonitor } from "../src/checker.js";
+
+describe("Node TLS certificate expiry inspection", () => {
+  it("reads the actual peer certificate valid_to via TLS handshake", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "toudai-tls-"));
+    const keyPath = join(dir, "key.pem");
+    const certPath = join(dir, "cert.pem");
+    try {
+      execFileSync("openssl", [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        keyPath,
+        "-out",
+        certPath,
+        "-days",
+        "10",
+        "-subj",
+        "/CN=localhost",
+      ]);
+
+      const server = createTlsServer({
+        key: readFileSync(keyPath, "utf8"),
+        cert: readFileSync(certPath, "utf8"),
+      });
+      await new Promise<void>((res) => server.listen(0, "127.0.0.1", () => res()));
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+
+      try {
+        const expMs = await lookupTlsCertExpiryMs("127.0.0.1", port, 3000);
+        expect(expMs).not.toBeNull();
+        const daysLeft = ((expMs as number) - Date.now()) / 86_400_000;
+        expect(daysLeft).toBeGreaterThan(8.5);
+        expect(daysLeft).toBeLessThan(10.5);
+      } finally {
+        await new Promise<void>((res) => server.close(() => res()));
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prefers env.sslLookup over CT logs and alerts when the served cert is expiring", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      const expiringMs = T0 + 5 * 86_400_000; // 5 days left (below default 14d warn)
+      let ctCalled = false;
+      const fetchWithCtTrap: typeof fetch = async (input, init) => {
+        const u = String(input);
+        if (u.includes("certspotter") || u.includes("crt.sh")) {
+          ctCalled = true;
+          return new Response(JSON.stringify([{ not_after: new Date(T0 + 90 * 86_400_000).toISOString() }]));
+        }
+        return h.fetchImpl(input, init);
+      };
+
+      const envWithTls: Env = {
+        ...h.env,
+        sslLookup: async (host, port) => {
+          expect(host).toBe("api.example.com");
+          expect(port).toBe(443);
+          return expiringMs;
+        },
+      };
+
+      await h.env.DB.prepare("UPDATE monitors SET check_ssl = 1 WHERE id = 'm1'").run();
+      const monitor = (await h.env.DB.prepare("SELECT * FROM monitors WHERE id = 'm1'").first<MonitorRow>())!;
+      const outcome = await checkSingleMonitor(envWithTls, monitor, T0, fetchWithCtTrap);
+      expect(outcome.sslChecked).toBe(true);
+      expect(ctCalled).toBe(false);
+      expect(h.hookCalls.some((c) => c.event === "ssl_expiring")).toBe(true);
+    } finally {
+      h.close();
+    }
+  });
+});

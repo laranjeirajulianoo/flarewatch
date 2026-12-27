@@ -16,6 +16,8 @@ export interface Env {
   HISTORY_RETENTION_DAYS?: string;
   INCIDENT_RETENTION_DAYS?: string;
   ALERT_REPEAT_MINUTES?: string;
+  /** Runtime-injected TLS peer cert expiry lookup (Node/Docker). Workers omit this and fall back to CT logs. */
+  sslLookup?: (hostname: string, port?: number) => Promise<number | null>;
 }
 
 type MonitorType = "http" | "heartbeat";

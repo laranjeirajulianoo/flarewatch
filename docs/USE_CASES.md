@@ -72,7 +72,10 @@ sudo systemctl enable --now toudai-heartbeat.timer
 
 ## 4. SSL Certificate Expiry Alerts
 
-Enable **Alert when SSL expires in ≤ 14 days** on any `https://` monitor. Toudai checks certificate expiry via public Certificate Transparency logs (CertSpotter primary, `crt.sh` fallback, cached 24h per domain with non-blocking failure handling) and fires an `ssl_expiring` alert once the threshold (`SSL_WARN_DAYS`) is crossed.
+Enable **Alert when SSL expires in ≤ 14 days** on any `https://` monitor. Toudai checks certificate expiry (cached 24h per domain, 15m retry on transient failure) and fires an `ssl_expiring` alert once the threshold (`SSL_WARN_DAYS`) is crossed.
+
+- **Node.js / Docker mode (live TLS handshake):** Toudai opens a direct TLS connection to the target host/port and reads the `notAfter` date of the certificate **actually presented by the server**. This detects misconfigured servers still serving an old or expired certificate even after a renewal has been issued.
+- **Cloudflare Workers mode (CT logs — known limitation):** Cloudflare Workers cannot inspect raw TLS peer certificates from outbound connections, so Workers mode queries public Certificate Transparency logs (CertSpotter primary, `crt.sh` fallback) and takes the latest issued certificate's `not_after`. That measures **what was issued**, not necessarily **what the server is currently presenting** (if a new cert was issued but not yet installed/reloaded on the server, Workers mode will report the newer expiry).
 
 ## 5. Multi-Channel Alerts & Embeddable SVG Badges
 
