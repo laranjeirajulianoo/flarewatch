@@ -23,7 +23,7 @@
     "arch:check": "depcruise src --config .dependency-cruiser.cjs",
     "arch:guard": "node scripts/arch-guard.mjs",
     "deadcode": "knip",
-    "test": "pnpm run build:themes && vitest run tests/core.test.ts tests/reliability.test.ts tests/adapter-contract.test.ts",
+    "test": "pnpm run build:themes && vitest run tests/core.test.ts tests/reliability.test.ts tests/adapter-contract.test.ts tests/domain.test.ts",
     "test:stress": "pnpm run build:themes && vitest run tests/stress.test.ts",
     "ui:audit": "pnpm run build:node && node scripts/ui-audit.mjs",
     "bench:http": "pnpm run build:node && node scripts/load-bench.mjs",

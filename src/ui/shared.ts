@@ -1,4 +1,4 @@
-import { escapeHtml } from "../security.js";
+import { html } from "./html.js";
 
 const LOGO_SVG = `<svg class="brand-logo" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
   <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5.5" fill="var(--surface-subtle, #171A18)" stroke="#2F3733" stroke-width="1"/>
@@ -26,7 +26,7 @@ export const LOGO_SVG_SM = `<svg width="18" height="18" viewBox="0 0 24 24" fill
 
 export function renderBrandMark(logoUrl: string | null | undefined, alt: string): string {
   if (!logoUrl) return LOGO_SVG;
-  return `<img class="custom-logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(alt)}" onerror="this.style.display='none'" />`;
+  return html`<img class="custom-logo" src="${logoUrl}" alt="${alt}" onerror="this.style.display='none'" />`;
 }
 
 const FAVICON_DATA =
@@ -36,7 +36,7 @@ const FAVICON_DATA =
   );
 
 export function renderFaviconLink(logoUrl?: string | null): string {
-  if (logoUrl) return `<link rel="icon" href="${escapeHtml(logoUrl)}" />`;
+  if (logoUrl) return html`<link rel="icon" href="${logoUrl}" />`;
   return `<link rel="icon" type="image/svg+xml" href="${FAVICON_DATA}" />`;
 }
 

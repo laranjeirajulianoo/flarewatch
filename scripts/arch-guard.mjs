@@ -5,16 +5,10 @@ const ROOT = process.cwd();
 const DEFAULT_MAX_LINES = 350;
 
 /**
- * Ratchet ceiling for legacy oversized files scheduled for phased refactoring
- * (see docs/architecture/refactor-plan.md). These files may shrink, NEVER grow.
- * Any file not listed here MUST stay <= DEFAULT_MAX_LINES (350).
+ * Every file under src/ must stay <= DEFAULT_MAX_LINES (350).
+ * Legacy oversized files have all been decomposed (Phases 1-3 complete).
  */
-const LEGACY_MAX_LINES = new Map([
-  ["src/ui/admin-scripts/monitors.ts", 507],
-  ["src/ui/styles.ts", 493],
-  ["src/ui/admin-page.ts", 461],
-  ["src/importers.ts", 426],
-]);
+const LEGACY_MAX_LINES = new Map();
 
 const IGNORED_SRC_FILES = new Set(["src/generated-themes.ts"]);
 

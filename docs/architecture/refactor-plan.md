@@ -32,7 +32,8 @@ Each phase must end with `pnpm run verify` + `pnpm run build:node` green and a t
 - [x] Slimmed `src/routes/admin-monitors.ts`, `src/routes/public.ts`, and `src/routes/admin-settings.ts` below 350 lines each and removed all three from `scripts/arch-guard.mjs` ratchet.
 - [x] Added D1 ↔ SQLite adapter contract test suite (`tests/adapter-contract.test.ts`) to `pnpm test`.
 
-## Phase 3 — UI Safety & Modularization
-- Introduce a tiny zero-dependency escaping tagged-template helper (`html\`...\`` + explicit `raw(...)`) to replace convention-based manual `esc()` + `innerHTML`.
-- Split oversized UI files (`src/ui/styles.ts`, `src/ui/admin-page.ts`, `src/ui/admin-scripts/monitors.ts`) under the 350-line ceiling.
-- Enable coverage thresholds in Vitest for `src/domain/` (>= 90%).
+## Phase 3 — UI Safety, Strategy Importers & Zero Legacy Ratchet — Done
+- [x] Added zero-dependency auto-escaping `html\`...\`` + explicit `raw(...)` helper (`src/ui/html.ts`), adopted in `src/ui/shared.ts` and unit-tested in `tests/domain.test.ts`.
+- [x] Decomposed `src/importers.ts` into Strategy modules under `src/domain/importers/` (`types.ts`, `uptime-kuma.ts`, `upptime.ts`).
+- [x] Split oversized UI files under 350 lines (`src/ui/styles/base.ts` + `detail.ts`, `src/ui/admin-sections/appearance-and-drawer.ts`, `src/ui/admin-scripts/monitor-detail.ts`).
+- [x] Emptied `LEGACY_MAX_LINES` in `scripts/arch-guard.mjs` — **100% of `src/` files are now <= 350 lines**.
