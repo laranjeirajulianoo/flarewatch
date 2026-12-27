@@ -755,16 +755,25 @@ describe("admin inline script syntax safety", () => {
     expect(() => transformSync(js, { loader: "js" })).not.toThrow();
   });
 
-  it("ships the client html/raw auto-escaping helper and uses it for alert renders", () => {
+  it("ships the client html/raw auto-escaping helper and uses it for all admin renders", () => {
     const js = renderAdminScript({ copyIcon: "", editIcon: "", pauseIcon: "", playIcon: "", trashIcon: "" }, []);
     expect(js).toContain("const html = (strings, ...values)");
     expect(js).toContain("const raw = (trusted)");
-    // Alert/incident/delivery list renders go through html`` (escaped by
-    // default) instead of manual esc() concatenation.
+    // Alert/incident/delivery, monitor list/detail and appearance renders go
+    // through html`` (escaped by default) instead of manual esc()
+    // concatenation. The only esc( left in the bundle is the helper itself.
     expect(js).toContain("incs.map((i) => html`");
     expect(js).not.toContain("esc(ch.name)");
     expect(js).not.toContain("esc(d.channel_name)");
     expect(js).not.toContain("esc(i.monitor_name)");
+    expect(js).not.toContain("esc(m.name)");
+    expect(js).not.toContain("esc(m.id)");
+    expect(js).not.toContain("esc(m.url");
+    expect(js).not.toContain("esc(t.name)");
+    expect(js).not.toContain("esc(hex)");
+    expect(js).not.toContain("esc(tip)");
+    expect(js).not.toContain("esc(msgTxt)");
+    expect(js.match(/esc\(/g)).toHaveLength(1);
   });
 
   it("prunes resolved incidents older than INCIDENT_RETENTION_DAYS while keeping ongoing and recent ones", async () => {

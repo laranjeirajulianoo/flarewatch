@@ -45,7 +45,7 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
       ];
       const sel = document.getElementById('themeSelect');
       sel.innerHTML = themeCatalog
-        .map((t) => '<option value="' + esc(t.id) + '">' + esc(t.name) + ' — ' + esc(t.mode) + '</option>')
+        .map((t) => html\`<option value="\${t.id}">\${t.name} — \${t.mode}</option>\`)
         .join('');
       const currentTheme = settings.theme_preset || 'instrument';
       sel.value = themeCatalog.some((t) => t.id === currentTheme) ? currentTheme : 'instrument';
@@ -59,7 +59,7 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
       const id = document.getElementById('themeSelect').value;
       const found = themeCatalog.find((t) => t.id === id);
       const sw = document.getElementById('themeSwatches');
-      sw.innerHTML = found ? found.swatches.map((hex) => '<span class="swatch" style="background:' + esc(hex) + '"></span>').join('') : '';
+      sw.innerHTML = found ? found.swatches.map((hex) => html\`<span class="swatch" style="background:\${hex}"></span>\`).join('') : '';
       document.getElementById('deleteThemeBtn').classList.toggle('hidden', !(found && found.imported));
     }
     document.getElementById('themeSelect').addEventListener('change', syncThemePreviewMeta);
