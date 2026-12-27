@@ -527,6 +527,26 @@ adminMonitorRoutes.patch("/api/admin/monitors/:id", async (c) => {
     sets.push("is_paused = ?");
     params.push(body.is_paused ? 1 : 0);
   }
+  const MAX_SILENCE_MS = 7 * DAY_MS;
+  if (body.silence_minutes !== undefined) {
+    const mins = Number(body.silence_minutes);
+    if (!Number.isFinite(mins) || mins <= 0) {
+      sets.push("silenced_until = NULL");
+    } else {
+      const clampedMs = Math.min(Math.round(mins * 60_000), MAX_SILENCE_MS);
+      sets.push("silenced_until = ?");
+      params.push(Date.now() + clampedMs);
+    }
+  } else if (body.silenced_until !== undefined) {
+    const ts = body.silenced_until === null ? 0 : Number(body.silenced_until);
+    const now = Date.now();
+    if (!Number.isFinite(ts) || ts <= now) {
+      sets.push("silenced_until = NULL");
+    } else {
+      sets.push("silenced_until = ?");
+      params.push(Math.min(Math.round(ts), now + MAX_SILENCE_MS));
+    }
+  }
   if (body.name !== undefined) {
     const name = String(body.name ?? "").trim();
     if (!name || name.length > 100) return c.json({ error: "Name must be 1-100 characters" }, 400);

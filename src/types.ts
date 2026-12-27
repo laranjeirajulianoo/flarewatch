@@ -38,6 +38,7 @@ export interface MonitorRow {
   failure_threshold?: number;
   consecutive_failures?: number;
   last_down_alert_at?: number | null;
+  silenced_until?: number | null;
   ping_token: string | null;
   check_ssl: number;
   ssl_expires_at: number | null;

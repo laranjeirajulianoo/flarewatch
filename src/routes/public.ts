@@ -204,6 +204,7 @@ publicRoutes.get("/api/status", async (c) => {
           name: m.name,
           type: m.type,
           status: m.status,
+          in_maintenance: m.silenced_until != null && m.silenced_until > now,
           interval_sec: m.interval_sec,
           grace_sec: m.grace_sec,
           last_checked_at: m.last_checked_at,
