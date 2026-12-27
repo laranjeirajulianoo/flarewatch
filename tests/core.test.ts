@@ -755,6 +755,18 @@ describe("admin inline script syntax safety", () => {
     expect(() => transformSync(js, { loader: "js" })).not.toThrow();
   });
 
+  it("ships the client html/raw auto-escaping helper and uses it for alert renders", () => {
+    const js = renderAdminScript({ copyIcon: "", editIcon: "", pauseIcon: "", playIcon: "", trashIcon: "" }, []);
+    expect(js).toContain("const html = (strings, ...values)");
+    expect(js).toContain("const raw = (trusted)");
+    // Alert/incident/delivery list renders go through html`` (escaped by
+    // default) instead of manual esc() concatenation.
+    expect(js).toContain("incs.map((i) => html`");
+    expect(js).not.toContain("esc(ch.name)");
+    expect(js).not.toContain("esc(d.channel_name)");
+    expect(js).not.toContain("esc(i.monitor_name)");
+  });
+
   it("prunes resolved incidents older than INCIDENT_RETENTION_DAYS while keeping ongoing and recent ones", async () => {
     const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
     const now = 1_766_900_000_000;
