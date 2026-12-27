@@ -196,19 +196,21 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
         if (!file) return;
         try {
           const text = await file.text();
-          const parsed = JSON.parse(text);
-          const res = await fetch('/api/admin/config/import', {
+          const isYaml = /\\.ya?ml$/i.test(file.name || '');
+          const res = await fetch('/api/admin/config/import' + (isYaml ? '?format=upptime' : ''), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(parsed)
+            headers: { 'Content-Type': isYaml ? 'text/plain; charset=utf-8' : 'application/json' },
+            body: text
           });
           const data = await res.json();
-          if (!res.ok) { toast('Import failed: ' + (data.error || 'invalid JSON')); return; }
+          if (!res.ok) { toast('Import failed: ' + (data.error || 'invalid config')); return; }
           const imp = data.imported || {};
-          toast('Imported ' + (imp.monitors || 0) + ' monitors, ' + (imp.alert_channels || 0) + ' alerts');
+          const skipCount = Array.isArray(data.skipped) ? data.skipped.length : 0;
+          const skipNote = skipCount ? ' (' + skipCount + ' skipped)' : '';
+          toast('Imported ' + (imp.monitors || 0) + ' monitors, ' + (imp.alert_channels || 0) + ' alerts from ' + (data.source_format || 'config') + skipNote);
           loadAdmin();
         } catch {
-          toast('Invalid JSON file');
+          toast('Import failed — check file format');
         } finally {
           e.target.value = '';
         }

@@ -3,6 +3,7 @@ import type { AlertChannelRow, AlertChannelType } from "../alerts.js";
 import { invalidateStatusCache } from "../cache.js";
 import { getMinIntervalSec } from "../checker.js";
 import { decryptMonitorHeaders, encryptMonitorHeaders } from "../crypto.js";
+import { normalizeImportPayload } from "../importers.js";
 import { parsePagination } from "../middleware/auth.js";
 import {
   generateToken,
@@ -297,10 +298,14 @@ adminSettingsRoutes.get("/api/admin/config/export", async (c) => {
 });
 
 adminSettingsRoutes.post("/api/admin/config/import", async (c) => {
-  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
-  if (body?.schema_version !== 1) {
-    return c.json({ error: "Invalid config payload (expected schema_version: 1)." }, 400);
+  const rawBody = await c.req.text();
+  const normalized = normalizeImportPayload(rawBody, c.req.query("format"));
+  if (!normalized.ok) {
+    return c.json({ error: normalized.error }, 400);
   }
+  const body = normalized.payload;
+  const sourceFormat = normalized.source_format;
+  const skipped = body.skipped;
 
   const now = Date.now();
   const minInterval = getMinIntervalSec(c.env);
@@ -471,5 +476,5 @@ adminSettingsRoutes.post("/api/admin/config/import", async (c) => {
   }
 
   invalidateStatusCache(c.env.DB);
-  return c.json({ ok: true, imported });
+  return c.json({ ok: true, source_format: sourceFormat, imported, skipped });
 });

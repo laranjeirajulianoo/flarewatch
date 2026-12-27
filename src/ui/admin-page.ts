@@ -381,13 +381,13 @@ export function renderAdminPage(
 
         <div class="settings-card" style="margin-top:18px;max-width:640px">
           <h2>Config Backup &amp; Portability</h2>
-          <p>Export monitors, alert channels, themes, and settings as JSON for Git versioning or D1 ↔ SQLite migration. Secrets (custom headers &amp; heartbeat ping tokens) are omitted unless explicitly included.</p>
+          <p>Export monitors, alert channels, themes, and settings as JSON for Git versioning or D1 ↔ SQLite migration. Secrets (custom headers &amp; heartbeat ping tokens) are omitted unless explicitly included. Import accepts <strong>Toudai JSON</strong>, <strong>Uptime Kuma backup JSON</strong>, or <strong>Upptime <code>.upptimerc.yml</code></strong>.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button type="button" class="btn" onclick="exportConfig(false)">Export JSON (safe)</button>
             <button type="button" class="btn" onclick="exportConfig(true)">Export with secrets</button>
             <label class="btn" style="cursor:pointer">
-              <span>Import JSON</span>
-              <input type="file" id="configImportInput" accept=".json,application/json" style="display:none" />
+              <span>Import config</span>
+              <input type="file" id="configImportInput" accept=".json,.yml,.yaml,application/json,application/x-yaml,text/yaml,text/plain" style="display:none" />
             </label>
           </div>
         </div>
