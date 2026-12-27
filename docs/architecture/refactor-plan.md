@@ -23,11 +23,14 @@ Each phase must end with `pnpm run verify` + `pnpm run build:node` green and a t
   - `src/application/check-cycle.ts`
 - [x] Replaced `src/checker.ts` with a thin 15-line compatibility facade and removed it from `scripts/arch-guard.mjs` ratchet.
 
-## Phase 2 — Repository Layer & Thin HTTP Routes
-- Create `src/infrastructure/repositories/` (`monitor-repo.ts`, `incident-repo.ts`, `check-log-repo.ts`, `settings-repo.ts`, `alert-repo.ts`).
-- Extract application services (`monitor-service.ts`, `status-service.ts`, `config-import-service.ts`).
-- Slim down `src/routes/admin-monitors.ts` (675 lines), `src/routes/public.ts` (580 lines), and `src/routes/admin-settings.ts` (530 lines) to thin HTTP adapters (<= 350 lines each).
-- Add D1 ↔ SQLite **adapter contract test suite** (`tests/adapter-contract.test.ts`).
+## Phase 2 — Application Services, Thin HTTP Routes & Adapter Contract Tests — Done
+- [x] Extracted application services under `src/application/`:
+  - `src/application/monitor-metrics-service.ts` (admin monitor listing & windowed metrics)
+  - `src/application/status-service.ts` (public status, branding & SVG badges)
+  - `src/application/peer-probe-service.ts` (hardened peer probe verification)
+  - `src/application/config-transfer-service.ts` (export/import & streaming body-size cap)
+- [x] Slimmed `src/routes/admin-monitors.ts`, `src/routes/public.ts`, and `src/routes/admin-settings.ts` below 350 lines each and removed all three from `scripts/arch-guard.mjs` ratchet.
+- [x] Added D1 ↔ SQLite adapter contract test suite (`tests/adapter-contract.test.ts`) to `pnpm test`.
 
 ## Phase 3 — UI Safety & Modularization
 - Introduce a tiny zero-dependency escaping tagged-template helper (`html\`...\`` + explicit `raw(...)`) to replace convention-based manual `esc()` + `innerHTML`.
