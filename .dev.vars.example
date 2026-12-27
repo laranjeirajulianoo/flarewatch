@@ -1,0 +1,2 @@
+# Secrets prompted by "Deploy to Cloudflare" and used by `wrangler dev` locally.
+ADMIN_TOKEN=replace-with-random-48-char-secret

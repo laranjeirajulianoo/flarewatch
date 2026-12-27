@@ -12,14 +12,57 @@
 <p align="center">
   <a href="https://laranjeirajulianoo.github.io/toudai/"><strong>Interactive Overview &amp; Theme Preview</strong></a> ·
   <a href="docs/DEPLOYMENT.md">Deployment</a> ·
+  <a href="docs/USE_CASES.md">Recipes</a> ·
   <a href="docs/THEMING.md">Theming</a> ·
   <a href="docs/SECURITY_AUTH.md">Security</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
 
+<p align="center">
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/laranjeirajulianoo/toudai"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" /></a>
+</p>
+
+<p align="center">
+  <sub>Or run anywhere with Docker (<code>linux/amd64</code> &amp; <code>linux/arm64</code>):</sub>
+</p>
+
+```bash
+docker run -d --name toudai --restart unless-stopped -p 8787:8787 -v toudai_data:/data \
+  -e ADMIN_TOKEN="$(openssl rand -base64 36)" \
+  --read-only --tmpfs /tmp --security-opt no-new-privileges:true \
+  ghcr.io/laranjeirajulianoo/toudai:latest
+```
+
+---
+
+<p align="center">
+  <img src="assets/screenshots/status-page.png" alt="Toudai public status page showing HTTP and Heartbeat uptime strips, SSL warning badge, and recent resolved incident" width="100%" />
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/admin-detail.png" alt="Toudai admin monitor detail view with 24h uptime KPI, P95/P99 latency chart, MTTR, SSL certificate status, and raw check logs" width="100%" />
+</p>
+
 ---
 
 Runs from the same TypeScript codebase on **Cloudflare Workers + D1**, standalone **Node.js 22+ (native SQLite)**, or **Docker**.
+
+## Honest Comparison
+
+| | **Toudai** | **Uptime Kuma** | **Upptime** | **Healthchecks.io** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Hosting & cost** | **\$0 Cloudflare Free Tier** (no VPS) or self-hosted Node/Docker | Requires a VPS / always-on server | **\$0** (GitHub Actions + Pages) | Self-hosted VPS or paid SaaS |
+| **Monitor types in one app** | HTTP/HTTPS + Heartbeat (dead-man's switch) + SSL expiry | HTTP, TCP, DNS, Ping, Push, Docker & more | HTTP/HTTPS (cron via Actions) | Heartbeat / cron jobs only |
+| **SSL expiry check** | Live TLS handshake (Node/Docker); **CT logs only on Workers** | Live TLS handshake | None built-in | N/A |
+| **Min check interval** | `60s` on Workers · `10s+` on Node/Docker | `20s` | `5 min` (GitHub Actions cron) | Event-driven (push) |
+| **Alert retry queue** | **Yes** — persisted `alert_deliveries` with backoff + `STILL DOWN` reminders | Immediate retry options | Via GitHub Issues/workflows | Built-in |
+| **Notification providers** | **5** (Discord, Slack, Telegram, ntfy, Generic JSON) | **90+** | GitHub Issues + Slack/Discord/etc. | **25+** |
+| **Maintenance / silencing** | Per-monitor timed silence (`silence_minutes`) | Full scheduled maintenance pages | Manual | Pause / grace period |
+| **Vantage points** | **Single** (1 Worker or 1 host) | Single (per instance) | Single (GitHub runner) | Single (or self-hosted) |
+| **Status page & admin UI** | Built-in, live editing, SVG badges, custom JSON themes | Built-in, mature & feature-rich | Static generated site | Basic status badges |
+
+**Where Toudai wins:** zero-VPS free tier, HTTP + heartbeat + SSL together in one tiny codebase, persisted alert retry queue, and one-click Cloudflare or Docker deployment.  
+**Where Toudai loses:** far fewer notification integrations than Uptime Kuma, single vantage point, and CT-log SSL checks on Cloudflare Workers (use Docker/Node mode if you need live TLS peer inspection).
 
 ## Features
 
