@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { invalidateStatusCache } from "../cache.js";
 import { checkSingleMonitor, getMinIntervalSec, runCronCycle } from "../checker.js";
 import { decryptMonitorHeaders, encryptMonitorHeaders } from "../crypto.js";
-import { computeDowntimeMs, computeUptimePct } from "../metrics.js";
+import { computeDowntimeMs, computeUptimePct } from "../domain/metrics.js";
 import { parsePagination } from "../middleware/auth.js";
 import {
   generateToken,

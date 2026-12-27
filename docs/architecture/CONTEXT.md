@@ -20,7 +20,7 @@ infrastructure (D1/SQLite repos, HTTP/TLS) ────┘ (implements domain/ap
 
 | Layer | Directory | Allowed Dependencies | Forbidden Dependencies |
 | :--- | :--- | :--- | :--- |
-| **Domain** | `src/domain/` (and pure core modules like `src/metrics.ts`, `src/security.ts`) | Only `src/domain/` & `src/types.ts` | SQL/D1, `fetch`, Hono, Node APIs, UI, `src/application/`, `src/infrastructure/`, `src/interfaces/` |
+| **Domain** | `src/domain/` (`metrics.ts`, `monitor-policy.ts`, `tls-errors.ts`) & pure core (`src/security.ts`) | Only `src/domain/` & `src/types.ts` | SQL/D1, `fetch`, Hono, Node APIs, UI, `src/application/`, `src/infrastructure/`, `src/interfaces/` |
 | **Application** | `src/application/` | `src/domain/`, `src/types.ts`, Port interfaces | Concrete DB adapters (`src/adapters/`), Hono `Context`, UI templates, `src/index.ts`, `src/server-node.ts` |
 | **Infrastructure** | `src/infrastructure/`, `src/adapters/` | `src/domain/`, `src/application/` (ports), runtime APIs | `src/routes/`, `src/interfaces/`, `src/ui/`, `src/index.ts` |
 | **Interfaces** | `src/interfaces/`, `src/routes/`, `src/ui/` | `src/application/`, `src/domain/`, `src/middleware/`, `src/ui/` | `src/adapters/`, `src/server-node.ts`, raw domain-invariant duplication |

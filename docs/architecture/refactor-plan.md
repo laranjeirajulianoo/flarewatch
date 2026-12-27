@@ -9,20 +9,19 @@ Each phase must end with `pnpm run verify` + `pnpm run build:node` green and a t
 - [x] Deterministic `scripts/arch-guard.mjs` (350-line budget for new files, ratchet for legacy files, anti-skip, ICM link walk-test)
 - [x] Strict layer rules in `.dependency-cruiser.cjs` covering `src/domain/`, `src/application/`, `src/infrastructure/`, `src/interfaces/`
 
-## Phase 1 — Decompose `src/checker.ts` (880 lines → modular domain + application + infra)
-- Extract pure domain logic into `src/domain/`:
+## Phase 1 — Decompose `src/checker.ts` (879 lines → modular domain + application + infra) — Done
+- [x] Pure domain modules under `src/domain/`:
   - `src/domain/tls-errors.ts` (TLS/network error classification)
-  - `src/domain/monitor-state.ts` (state transition & failure threshold rules)
-  - Move `src/metrics.ts` → `src/domain/metrics.ts` (re-export if needed during transition)
-- Extract infrastructure probes into `src/infrastructure/`:
+  - `src/domain/monitor-policy.ts` (heartbeat, silence, failure threshold, compact-log policy)
+  - `src/domain/metrics.ts` (time-based uptime/downtime calculation)
+- [x] Infrastructure probes under `src/infrastructure/`:
   - `src/infrastructure/http-prober.ts`
   - `src/infrastructure/ssl-inspector.ts`
   - `src/infrastructure/peer-client.ts`
-- Extract use-case orchestration into `src/application/`:
+- [x] Use-case orchestration under `src/application/`:
+  - `src/application/incident-lifecycle.ts`
   - `src/application/check-cycle.ts`
-  - `src/application/heartbeat-service.ts`
-  - `src/application/retention-service.ts`
-- Remove `src/checker.ts` from the ratchet allowlist once below 350 lines (or replaced by thin facade).
+- [x] Replaced `src/checker.ts` with a thin 15-line compatibility facade and removed it from `scripts/arch-guard.mjs` ratchet.
 
 ## Phase 2 — Repository Layer & Thin HTTP Routes
 - Create `src/infrastructure/repositories/` (`monitor-repo.ts`, `incident-repo.ts`, `check-log-repo.ts`, `settings-repo.ts`, `alert-repo.ts`).

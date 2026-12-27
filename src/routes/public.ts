@@ -9,8 +9,8 @@ import {
   setStatusInflight,
 } from "../cache.js";
 import { performHttpCheck, recordHeartbeatPing } from "../checker.js";
+import { computeDowntimeMs, computeUptimePct } from "../domain/metrics.js";
 import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "../login-limit.js";
-import { computeDowntimeMs, computeUptimePct } from "../metrics.js";
 import { COOKIE_NAME, isAdminAuthorized } from "../middleware/auth.js";
 import {
   escapeHtml,

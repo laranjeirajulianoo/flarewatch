@@ -10,7 +10,6 @@ const DEFAULT_MAX_LINES = 350;
  * Any file not listed here MUST stay <= DEFAULT_MAX_LINES (350).
  */
 const LEGACY_MAX_LINES = new Map([
-  ["src/checker.ts", 879],
   ["src/routes/admin-monitors.ts", 666],
   ["src/routes/public.ts", 618],
   ["src/routes/admin-settings.ts", 524],
