@@ -249,6 +249,10 @@ function monitorTarget(monitor: MonitorRow): string {
   return monitor.url || `Heartbeat (${monitor.interval_sec}s + ${monitor.grace_sec}s grace)`;
 }
 
+export function isMonitorSilenced(monitor: Pick<MonitorRow, "silenced_until">, nowMs: number): boolean {
+  return monitor.silenced_until != null && monitor.silenced_until > nowMs;
+}
+
 async function handleStatusTransition(
   env: Env,
   monitor: MonitorRow,
@@ -261,7 +265,10 @@ async function handleStatusTransition(
   const prev = monitor.status;
   if (prev === newStatus) return;
 
+  const silenced = isMonitorSilenced(monitor, nowMs);
+
   if (newStatus === "down") {
+    if (silenced) return;
     // Incident + re-alert anchor are persisted before any network call, and the alert itself is
     // queued per channel, so a provider outage delays the alert instead of dropping it.
     await env.DB.batch([
@@ -300,6 +307,8 @@ async function handleStatusTransition(
       env.DB.prepare("UPDATE monitors SET last_down_alert_at = NULL WHERE id = ?").bind(monitor.id),
     ]);
 
+    if (silenced) return;
+
     const downFor = open?.started_at != null ? ` after ${formatDuration(nowMs - open.started_at)} of downtime` : "";
     await enqueueAlert(
       env,
@@ -319,6 +328,51 @@ async function handleStatusTransition(
   }
 }
 
+/**
+ * Clears expired maintenance windows and alerts if a monitor went down during the window
+ * and is still down once the window ends.
+ */
+async function flushExpiredSilences(env: Env, nowMs: number, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM monitors WHERE silenced_until IS NOT NULL AND silenced_until <= ?`,
+  )
+    .bind(nowMs)
+    .all<MonitorRow>();
+
+  if (results.length === 0) return;
+
+  await env.DB.prepare("UPDATE monitors SET silenced_until = NULL WHERE silenced_until IS NOT NULL AND silenced_until <= ?")
+    .bind(nowMs)
+    .run();
+
+  for (const m of results) {
+    if (m.is_paused === 0 && m.status === "down" && m.last_down_alert_at == null) {
+      const reason = m.last_error || "Still down after maintenance window ended.";
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO incidents (monitor_id, kind, started_at, reason) VALUES (?, 'downtime', ?, ?)",
+        ).bind(m.id, nowMs, reason),
+        env.DB.prepare("UPDATE monitors SET last_down_alert_at = ? WHERE id = ?").bind(nowMs, m.id),
+      ]);
+      await enqueueAlert(
+        env,
+        {
+          monitorName: m.name,
+          monitorType: m.type,
+          target: monitorTarget(m),
+          event: "down",
+          reason,
+          latencyMs: m.last_latency_ms,
+          timestampMs: nowMs,
+        },
+        m.id,
+        nowMs,
+        fetchImpl,
+      );
+    }
+  }
+}
+
 /** Minutes between STILL DOWN reminders while a monitor stays down (0 disables). */
 export function parseAlertRepeatMinutes(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === "") return 60;
@@ -328,8 +382,8 @@ export function parseAlertRepeatMinutes(raw: string | undefined): number {
 }
 
 /**
- * Queues a STILL DOWN reminder for every unpaused monitor that has been down for longer than
- * ALERT_REPEAT_MINUTES since its last DOWN alert. Bounded per cycle to respect subrequest limits.
+ * Queues a STILL DOWN reminder for every unpaused, unsilenced monitor that has been down for
+ * longer than ALERT_REPEAT_MINUTES since its last DOWN alert. Bounded per cycle.
  */
 async function queueStillDownReminders(
   env: Env,
@@ -346,11 +400,12 @@ async function queueStillDownReminders(
                   WHERE i.monitor_id = m.id AND i.kind = 'downtime' AND i.resolved_at IS NULL) AS down_since
      FROM monitors m
      WHERE m.status = 'down' AND m.is_paused = 0
+       AND (m.silenced_until IS NULL OR m.silenced_until <= ?)
        AND m.last_down_alert_at IS NOT NULL AND m.last_down_alert_at <= ?
      ORDER BY m.last_down_alert_at ASC
      LIMIT ?`,
   )
-    .bind(cutoff, limit)
+    .bind(nowMs, cutoff, limit)
     .all<MonitorRow & { down_since: number | null }>();
 
   for (const m of results) {
@@ -420,7 +475,7 @@ async function evaluateHttpMonitor(
       if (exp !== null) {
         sslExpiresAt = exp;
         const daysLeft = Math.floor((exp - nowMs) / DAY_MS);
-        if (daysLeft <= sslWarnDays && sslAlerted === 0) {
+        if (daysLeft <= sslWarnDays && sslAlerted === 0 && !isMonitorSilenced(monitor, nowMs)) {
           sslAlerted = 1;
           await enqueueAlert(
             env,
@@ -612,7 +667,8 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     }
   }
 
-  // 3. Periodic STILL DOWN reminders, then retry any alert deliveries that are due
+  // 3. Expire finished maintenance windows, queue STILL DOWN reminders, then retry due deliveries
+  await flushExpiredSilences(env, nowMs, fetchImpl);
   const remindersQueued = await queueStillDownReminders(env, nowMs, fetchImpl);
   const queue = await processAlertQueue(env, nowMs, fetchImpl);
 

@@ -461,3 +461,91 @@ describe("Node TLS certificate expiry inspection", () => {
     }
   });
 });
+
+import { isMonitorSilenced } from "../src/checker.js";
+import { app } from "../src/index.js";
+
+describe("maintenance windows / temporary alert silencing", () => {
+  it("suppresses downtime alerts & incidents during silence and fires DOWN if still down when silence expires", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      const silenceUntil = T0 + 15 * MIN;
+      await h.env.DB.prepare("UPDATE monitors SET silenced_until = ? WHERE id = 'm1'").bind(silenceUntil).run();
+
+      expect(isMonitorSilenced({ silenced_until: silenceUntil }, T0)).toBe(true);
+      expect(isMonitorSilenced({ silenced_until: silenceUntil }, silenceUntil)).toBe(false);
+
+      // Service goes down during deploy window: checks still log, but no alert and no incident.
+      h.setTargetUp(false);
+      await runCronCycle(h.env, T0 + 2 * MIN, h.fetchImpl);
+      expect(h.hookCalls).toHaveLength(0);
+      const incDuring = await h.env.DB.prepare("SELECT COUNT(*) AS n FROM incidents").first<{ n: number }>();
+      expect(Number(incDuring?.n)).toBe(0);
+
+      // Window expires while service is STILL broken -> incident opens and DOWN alert fires.
+      await runCronCycle(h.env, silenceUntil + MIN, h.fetchImpl);
+      expect(h.hookCalls.map((c) => c.event)).toEqual(["down"]);
+      const incAfter = await h.env.DB.prepare("SELECT COUNT(*) AS n FROM incidents WHERE resolved_at IS NULL").first<{ n: number }>();
+      expect(Number(incAfter?.n)).toBe(1);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("produces zero alerts when a deploy recovers before the maintenance window ends", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      const silenceUntil = T0 + 15 * MIN;
+      await h.env.DB.prepare("UPDATE monitors SET silenced_until = ? WHERE id = 'm1'").bind(silenceUntil).run();
+
+      h.setTargetUp(false);
+      await runCronCycle(h.env, T0 + 2 * MIN, h.fetchImpl);
+      h.setTargetUp(true);
+      await runCronCycle(h.env, T0 + 5 * MIN, h.fetchImpl);
+      await runCronCycle(h.env, silenceUntil + MIN, h.fetchImpl);
+
+      expect(h.hookCalls).toHaveLength(0);
+      const inc = await h.env.DB.prepare("SELECT COUNT(*) AS n FROM incidents").first<{ n: number }>();
+      expect(Number(inc?.n)).toBe(0);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("sets and clears silence_minutes via PATCH /api/admin/monitors/:id and reflects in_maintenance in /api/status", async () => {
+    const h = setup();
+    try {
+      await seed(h.env);
+      const auth = { authorization: "Bearer test-admin-secret", "content-type": "application/json" };
+      const patchRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors/m1", {
+          method: "PATCH",
+          headers: auth,
+          body: JSON.stringify({ silence_minutes: 30 }),
+        }),
+        h.env,
+      );
+      expect(patchRes.status).toBe(200);
+
+      const statusRes = await app.fetch(new Request("http://localhost/api/status"), h.env);
+      const statusJson = (await statusRes.json()) as { monitors: Array<{ id: string; in_maintenance: boolean }> };
+      expect(statusJson.monitors.find((m) => m.id === "m1")?.in_maintenance).toBe(true);
+
+      await app.fetch(
+        new Request("http://localhost/api/admin/monitors/m1", {
+          method: "PATCH",
+          headers: auth,
+          body: JSON.stringify({ silence_minutes: 0 }),
+        }),
+        h.env,
+      );
+      const statusRes2 = await app.fetch(new Request("http://localhost/api/status"), h.env);
+      const statusJson2 = (await statusRes2.json()) as { monitors: Array<{ id: string; in_maintenance: boolean }> };
+      expect(statusJson2.monitors.find((m) => m.id === "m1")?.in_maintenance).toBe(false);
+    } finally {
+      h.close();
+    }
+  });
+});

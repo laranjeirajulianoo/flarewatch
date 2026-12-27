@@ -358,8 +358,12 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
             sslHtml = '<span class="pill ' + sslCls + ' mono num">' + esc(sslTxt) + '</span>';
           }
           const privBadge = m.is_public === 0 ? '<span class="pill private">Private</span>' : '';
+          const isSilenced = m.silenced_until != null && m.silenced_until > nowMs;
+          const silenceBadge = isSilenced
+            ? '<span class="pill warn" title="Alerts silenced until ' + esc(fmtUtcShort(m.silenced_until)) + ' UTC">Silenced · ' + esc(fmtDurationMs(m.silenced_until - nowMs)) + '</span>'
+            : '';
           return '<tr class="mon-row" onclick="onMonitorRowClick(event,\\'' + esc(m.id) + '\\')">' +
-            '<td><div class="mon-name-row"><button type="button" class="mon-open-btn" onclick="openMonitorDetail(\\'' + esc(m.id) + '\\')">' + esc(m.name) + '</button>' + privBadge + '</div><span class="target-sub mono">' + esc(m.url || pingUrl || '') + '</span></td>' +
+            '<td><div class="mon-name-row"><button type="button" class="mon-open-btn" onclick="openMonitorDetail(\\'' + esc(m.id) + '\\')">' + esc(m.name) + '</button>' + privBadge + silenceBadge + '</div><span class="target-sub mono">' + esc(m.url || pingUrl || '') + '</span></td>' +
             '<td><span class="pill ' + (m.type === 'heartbeat' ? 'teal' : 'muted') + ' mono">' + esc(m.type.toUpperCase()) + '</span></td>' +
             '<td><span class="pill ' + esc(pillCls) + '"><span class="dot ' + esc(pillCls) + '"></span>' + esc(pillTxt) + '</span></td>' +
             '<td style="text-align:right">' + uptimeHtml + '</td>' +
@@ -369,6 +373,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
               '<button class="btn-icon ghost" title="View detailed metrics" aria-label="View detailed metrics" onclick="openMonitorDetail(\\'' + esc(m.id) + '\\')">' + IC_CHART + '</button>' +
               (curlCmd ? '<button class="btn-icon ghost" title="Copy curl command" aria-label="Copy curl" onclick="copyText(\\'' + esc(curlCmd) + '\\',\\'curl command\\')">' + IC_COPY + '</button>' : '') +
               (badgeMd ? '<button class="btn-icon ghost" title="Copy SVG badge Markdown" aria-label="Copy SVG badge" onclick="copyText(\\'' + esc(badgeMd) + '\\',\\'Badge markdown\\')">' + IC_SHIELD + '</button>' : '') +
+              '<button class="btn-icon ghost" title="' + (isSilenced ? 'End maintenance silence' : 'Silence alerts (maintenance)') + '" aria-label="' + (isSilenced ? 'End maintenance silence' : 'Silence alerts') + '" onclick="silenceMonitor(\\'' + esc(m.id) + '\\',' + (isSilenced ? 'true' : 'false') + ')">' + IC_BELL + '</button>' +
               '<button class="btn-icon ghost" title="Edit monitor" aria-label="Edit monitor" onclick="openEditMonitor(\\'' + esc(m.id) + '\\')">' + IC_EDIT + '</button>' +
               '<button class="btn-icon ghost" title="' + (m.is_paused ? 'Resume' : 'Pause') + '" aria-label="' + (m.is_paused ? 'Resume' : 'Pause') + '" onclick="togglePause(\\'' + esc(m.id) + '\\',' + (m.is_paused ? 0 : 1) + ')">' + (m.is_paused ? IC_PLAY : IC_PAUSE) + '</button>' +
               '<button class="btn-icon danger" title="Delete" aria-label="Delete" onclick="delMonitor(\\'' + esc(m.id) + '\\')">' + IC_TRASH + '</button>' +
@@ -486,9 +491,11 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
       });
 
       const isDown = !m.is_paused && m.status === 'down';
+      const isSilenced = m.silenced_until != null && m.silenced_until > Date.now();
       const actionsEl = document.getElementById('detailActions');
       actionsEl.innerHTML =
         (!isHb ? '<button type="button" class="btn' + (isDown ? ' btn-primary' : '') + '" id="detailRunBtn" onclick="runSingleCheck(\\'' + esc(m.id) + '\\')">' + IC_REFRESH + '<span>Run check</span></button>' : '') +
+        '<button type="button" class="btn" onclick="silenceMonitor(\\'' + esc(m.id) + '\\',' + (isSilenced ? 'true' : 'false') + ')">' + IC_BELL + '<span>' + (isSilenced ? 'Unsilence (' + esc(fmtDurationMs(m.silenced_until - Date.now())) + ')' : 'Silence') + '</span></button>' +
         '<button type="button" class="btn" onclick="openEditMonitor(\\'' + esc(m.id) + '\\')">' + IC_EDIT + '<span>Edit</span></button>' +
         '<button type="button" class="btn" onclick="togglePause(\\'' + esc(m.id) + '\\',' + (m.is_paused ? 0 : 1) + ')">' + (m.is_paused ? IC_PLAY + '<span>Resume</span>' : IC_PAUSE + '<span>Pause</span>') + '</button>';
 
@@ -1092,6 +1099,25 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
         body: JSON.stringify({ is_paused: paused })
       });
       toast(paused ? 'Monitor paused' : 'Monitor resumed');
+      loadMonitors(monitorsPage);
+      if (activeMonitorId === id) loadDetailMetrics();
+    };
+    window.silenceMonitor = async (id, currentlySilenced) => {
+      let mins = 0;
+      if (!currentlySilenced) {
+        const raw = prompt('Silence alerts for how many minutes? (e.g. 15, 30, 60, 240)', '30');
+        if (raw === null) return;
+        mins = Math.round(Number(raw));
+        if (!Number.isFinite(mins) || mins <= 0) {
+          toast('Enter a positive number of minutes');
+          return;
+        }
+      }
+      await fetch('/api/admin/monitors/' + encodeURIComponent(id), {
+        method: 'PATCH', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ silence_minutes: mins })
+      });
+      toast(mins > 0 ? 'Alerts silenced for ' + mins + 'm' : 'Maintenance silence ended');
       loadMonitors(monitorsPage);
       if (activeMonitorId === id) loadDetailMetrics();
     };
