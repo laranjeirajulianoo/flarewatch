@@ -1,3 +1,4 @@
+import { type Locale, stringsFor } from "../i18n/index.js";
 import { escapeHtml } from "../security.js";
 import { ICONS, LOGO_SVG_SM, renderBrandMark, renderFaviconLink, THEME_SCRIPT, type ThemeStylePayload } from "./shared.js";
 import { DESIGN_CSS } from "./styles.js";
@@ -7,16 +8,18 @@ export function renderStatusPage(
   theme?: ThemeStylePayload,
   logoUrl?: string | null,
   hideAdminLink = false,
+  locale: Locale = "en",
 ): string {
+  const t = stringsFor(locale);
   const safeTitle = escapeHtml(siteTitle);
   return `<!doctype html>
-<html lang="en">
+<html lang="${locale}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>${safeTitle}</title>
   ${renderFaviconLink(logoUrl)}
-  <meta name="description" content="Live service status, uptime history, and incident updates." />
+  <meta name="description" content="${t.metaDescription}" />
   <script>${THEME_SCRIPT}</script>
   <style>${DESIGN_CSS}</style>
   ${theme?.css ? `<style id="theme-override">${theme.css}</style>` : ""}
@@ -28,35 +31,35 @@ export function renderStatusPage(
       <div style="display:flex;gap:6px">
         ${
           !theme?.forcedMode
-            ? `<button class="btn-icon theme-btn" type="button" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
+            ? `<button class="btn-icon theme-btn" type="button" onclick="toggleTheme()" title="${t.toggleTheme}" aria-label="${t.toggleTheme}">
           <span class="ic-sun">${ICONS.sun}</span>
           <span class="ic-moon">${ICONS.moon}</span>
         </button>`
             : ""
         }
-        ${!hideAdminLink ? `<a class="btn-icon" href="/admin" title="Admin dashboard" aria-label="Admin dashboard">${ICONS.sliders}</a>` : ""}
+        ${!hideAdminLink ? `<a class="btn-icon" href="/admin" title="${t.adminDashboard}" aria-label="${t.adminDashboard}">${ICONS.sliders}</a>` : ""}
       </div>
     </header>
 
     <section id="verdict" class="verdict">
       <div class="verdict-top">
-        <h1 class="verdict-title"><span class="dot"></span><span>Loading status...</span></h1>
+        <h1 class="verdict-title"><span class="dot"></span><span>${t.loadingStatus}</span></h1>
       </div>
     </section>
 
-    <div class="group-label"><span>Services</span></div>
+    <div class="group-label"><span>${t.services}</span></div>
     <section id="services" class="panel">
-      <div style="padding:20px;color:var(--text-muted)">Loading monitors...</div>
+      <div style="padding:20px;color:var(--text-muted)">${t.loadingMonitors}</div>
     </section>
 
-    <div class="group-label"><span>Recent Incidents</span></div>
+    <div class="group-label"><span>${t.recentIncidents}</span></div>
     <section id="incidents" class="panel">
-      <div style="padding:16px 20px;color:var(--text-muted)">Loading...</div>
+      <div style="padding:16px 20px;color:var(--text-muted)">${t.loading}</div>
     </section>
 
     <footer class="credit-footer">
       <a href="https://laranjeirajulianoo.github.io/toudai/" target="_blank" rel="noopener">
-        ${LOGO_SVG_SM}<span>Powered by Toudai</span>
+        ${LOGO_SVG_SM}<span>${t.poweredBy}</span>
       </a>
     </footer>
   </main>
@@ -66,14 +69,16 @@ export function renderStatusPage(
     const IC_GLOBE = ${JSON.stringify(ICONS.globe)};
     const IC_HB = ${JSON.stringify(ICONS.heartPulse)};
     const IC_SHIELD = ${JSON.stringify(ICONS.shield)};
+    const L = ${JSON.stringify(t).replace(/<\//g, "<\\/")};
+    const fmt = (tpl, vars) => tpl.replace(/\\{(\\w+)\\}/g, (_, k) => vars[k] ?? '');
 
     const fmtAgo = (ts) => {
-      if (!ts) return 'never';
+      if (!ts) return L.never;
       const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-      if (sec < 60) return sec + 's ago';
-      if (sec < 3600) return Math.floor(sec / 60) + 'm ago';
-      if (sec < 86400) return Math.floor(sec / 3600) + 'h ago';
-      return Math.floor(sec / 86400) + 'd ago';
+      if (sec < 60) return fmt(L.agoTemplate, { v: sec + 's' });
+      if (sec < 3600) return fmt(L.agoTemplate, { v: Math.floor(sec / 60) + 'm' });
+      if (sec < 86400) return fmt(L.agoTemplate, { v: Math.floor(sec / 3600) + 'h' });
+      return fmt(L.agoTemplate, { v: Math.floor(sec / 86400) + 'd' });
     };
     const fmtDuration = (ms) => {
       const s = Math.max(1, Math.floor(ms / 1000));
@@ -126,26 +131,26 @@ export function renderStatusPage(
       const hasSslWarn = overall === 'up' && (s.ssl_warnings || 0) > 0;
       const dotCls = hasSslWarn ? 'warn' : overall;
       const labels = {
-        up: hasSslWarn ? 'All systems operational · SSL attention needed' : 'All systems operational',
-        down: s.down === 1 ? '1 service experiencing an outage' : s.down + ' services experiencing an outage',
-        pending: 'Waiting for first check'
+        up: hasSslWarn ? L.verdictUpSsl : L.verdictUp,
+        down: s.down === 1 ? L.verdictDownOne : fmt(L.verdictDownMany, { n: s.down }),
+        pending: L.verdictPending
       };
 
       document.getElementById('verdict').innerHTML =
         '<div class="verdict-top">' +
           '<h1 class="verdict-title"><span class="dot ' + esc(dotCls) + '"></span><span>' + esc(labels[overall]) + '</span></h1>' +
-          '<span class="num" style="font-size:12px;color:var(--text-muted)">Updated ' + esc(fmtDateTimeTz(data.generatedAt)) + '</span>' +
+          '<span class="num" style="font-size:12px;color:var(--text-muted)">' + esc(L.updated) + ' ' + esc(fmtDateTimeTz(data.generatedAt)) + '</span>' +
         '</div>' +
         '<div class="verdict-meta num">' +
-          '<span>Online <strong>' + s.up + '/' + s.total + '</strong></span>' +
-          '<span>24h Uptime <strong>' + (s.avg_uptime_pct != null ? s.avg_uptime_pct + '%' : '—') + '</strong></span>' +
-          '<span>Avg latency <strong>' + (s.avg_latency_ms != null ? s.avg_latency_ms + 'ms' : '—') + '</strong></span>' +
+          '<span>' + esc(L.online) + ' <strong>' + s.up + '/' + s.total + '</strong></span>' +
+          '<span>' + esc(L.uptime24hLabel) + ' <strong>' + (s.avg_uptime_pct != null ? s.avg_uptime_pct + '%' : '—') + '</strong></span>' +
+          '<span>' + esc(L.avgLatency) + ' <strong>' + (s.avg_latency_ms != null ? s.avg_latency_ms + 'ms' : '—') + '</strong></span>' +
           (s.nearest_ssl_days != null ? '<span>SSL <strong style="color:' + (s.nearest_ssl_days <= 14 ? 'var(--warn)' : 'var(--text)') + '">' + s.nearest_ssl_days + 'd</strong></span>' : '') +
         '</div>';
 
       const svcEl = document.getElementById('services');
       if (!data.monitors.length) {
-        svcEl.innerHTML = '<div style="padding:20px;color:var(--text-muted)">No public monitors configured yet.</div>';
+        svcEl.innerHTML = '<div style="padding:20px;color:var(--text-muted)">' + esc(L.noPublicMonitors) + '</div>';
       } else {
         svcEl.innerHTML = data.monitors.map((m) => {
           const hist = m.history || [];
@@ -157,7 +162,7 @@ export function renderStatusPage(
             bars.push('<div class="bar ' + esc(h.status) + '" title="' + esc(tip) + '"></div>');
           }
           const sslWarn = m.ssl_days_left != null && m.ssl_days_left <= 14
-            ? '<span class="pill warn" title="SSL certificate expiring soon">' + IC_SHIELD + ' ' + m.ssl_days_left + 'd</span>'
+            ? '<span class="pill warn" title="' + esc(L.sslExpiringSoon) + '">' + IC_SHIELD + ' ' + m.ssl_days_left + 'd</span>'
             : '';
           const typeIc = '<span class="svc-type-ic" title="' + (m.type === 'http' ? 'HTTP/HTTPS' : 'Heartbeat') + '">' + (m.type === 'http' ? IC_GLOBE : IC_HB) + '</span>';
           const isOpen = openIds.has(m.id);
@@ -165,17 +170,17 @@ export function renderStatusPage(
             ? '<div class="detail-grid">' +
                 renderSparkline(hist) +
                 '<div class="stat-row num">' +
-                  '<div class="stat-item"><span class="stat-k">Now</span><span class="stat-v">' + (m.last_latency_ms != null ? m.last_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
-                  '<div class="stat-item"><span class="stat-k">Avg</span><span class="stat-v">' + (m.avg_latency_ms != null ? m.avg_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
+                  '<div class="stat-item"><span class="stat-k">' + esc(L.statNow) + '</span><span class="stat-v">' + (m.last_latency_ms != null ? m.last_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
+                  '<div class="stat-item"><span class="stat-k">' + esc(L.statAvg) + '</span><span class="stat-v">' + (m.avg_latency_ms != null ? m.avg_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
                   '<div class="stat-item"><span class="stat-k">P95</span><span class="stat-v">' + (m.p95_latency_ms != null ? m.p95_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
                   '<div class="stat-item"><span class="stat-k">SSL</span><span class="stat-v">' + (m.ssl_days_left != null ? m.ssl_days_left + '<span class="unit">d</span>' : '—') + '</span></div>' +
-                  '<div class="stat-item"><span class="stat-k">Checked</span><span class="stat-v">' + fmtAgo(m.last_checked_at) + '</span></div>' +
+                  '<div class="stat-item"><span class="stat-k">' + esc(L.statChecked) + '</span><span class="stat-v">' + fmtAgo(m.last_checked_at) + '</span></div>' +
                 '</div>' +
               '</div>'
             : '<div class="stat-row num">' +
-                '<div class="stat-item"><span class="stat-k">Type</span><span class="stat-v">Heartbeat</span></div>' +
-                '<div class="stat-item"><span class="stat-k">Cadence</span><span class="stat-v">' + m.interval_sec + '<span class="unit">s</span> (+' + m.grace_sec + '<span class="unit">s</span>)</span></div>' +
-                '<div class="stat-item"><span class="stat-k">Last ping</span><span class="stat-v">' + fmtAgo(m.last_checked_at) + '</span></div>' +
+                '<div class="stat-item"><span class="stat-k">' + esc(L.statType) + '</span><span class="stat-v">' + esc(L.heartbeat) + '</span></div>' +
+                '<div class="stat-item"><span class="stat-k">' + esc(L.statCadence) + '</span><span class="stat-v">' + m.interval_sec + '<span class="unit">s</span> (+' + m.grace_sec + '<span class="unit">s</span>)</span></div>' +
+                '<div class="stat-item"><span class="stat-k">' + esc(L.statLastPing) + '</span><span class="stat-v">' + fmtAgo(m.last_checked_at) + '</span></div>' +
               '</div>';
 
           return '<div id="svc-' + esc(m.id) + '" class="svc-row' + (isOpen ? ' open' : '') + '">' +
@@ -183,13 +188,13 @@ export function renderStatusPage(
               '<div class="svc-top">' +
                 '<span class="svc-name"><span class="dot ' + esc(m.status) + '"></span><span>' + esc(m.name) + '</span>' + typeIc + sslWarn + '</span>' +
                 '<span class="svc-right num">' +
-                  '<span title="24h time-based uptime">' + (m.uptime_pct != null ? m.uptime_pct + '%' : '—') + '</span>' +
+                  '<span title="' + esc(L.uptimeTitle) + '">' + (m.uptime_pct != null ? m.uptime_pct + '%' : '—') + '</span>' +
                   '<span class="svc-chevron">▸</span>' +
                 '</span>' +
               '</div>' +
               '<div class="bars">' + bars.join('') + '</div>' +
               '<div class="bars-axis" style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:4px">' +
-                '<span>Oldest</span><span>Last ' + Math.min(45, hist.length || 45) + ' logged checks</span><span>Now</span>' +
+                '<span>' + esc(L.oldest) + '</span><span>' + esc(fmt(L.lastChecks, { n: Math.min(45, hist.length || 45) })) + '</span><span>' + esc(L.statNow) + '</span>' +
               '</div>' +
             '</button>' +
             '<div class="svc-detail">' +
@@ -202,15 +207,15 @@ export function renderStatusPage(
 
       const incEl = document.getElementById('incidents');
       if (!data.incidents.length) {
-        incEl.innerHTML = '<div style="padding:16px 20px;color:var(--text-muted)">No incidents recorded.</div>';
+        incEl.innerHTML = '<div style="padding:16px 20px;color:var(--text-muted)">' + esc(L.noIncidents) + '</div>';
       } else {
         incEl.innerHTML = data.incidents.map((inc) => {
           const dur = inc.resolved_at
             ? fmtDuration(inc.resolved_at - inc.started_at)
-            : 'Ongoing · ' + fmtDuration(data.generatedAt - inc.started_at);
+            : L.ongoing + ' · ' + fmtDuration(data.generatedAt - inc.started_at);
           return '<div class="inc-row">' +
             '<div class="inc-top">' +
-              '<div style="display:flex;align-items:center;gap:8px"><strong>' + esc(inc.monitor_name) + '</strong><span class="pill ' + (inc.resolved_at ? 'up' : 'down') + '">' + (inc.resolved_at ? 'Resolved' : 'Ongoing') + '</span></div>' +
+              '<div style="display:flex;align-items:center;gap:8px"><strong>' + esc(inc.monitor_name) + '</strong><span class="pill ' + (inc.resolved_at ? 'up' : 'down') + '">' + (inc.resolved_at ? L.resolved : L.ongoing) + '</span></div>' +
               '<span class="num" style="font-size:12px;color:var(--text-muted)">' + esc(dur) + '</span>' +
             '</div>' +
             '<div class="inc-sub">' + esc(inc.reason || inc.kind) + ' · ' + new Date(inc.started_at).toLocaleString() + '</div>' +

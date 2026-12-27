@@ -1,3 +1,4 @@
+import { type Messages, stringsFor } from "../../i18n/index.js";
 import { ICONS } from "../shared.js";
 
 export interface AdminScriptIcons {
@@ -16,7 +17,7 @@ export interface BuiltInThemeMeta {
   imported: boolean;
 }
 
-export function renderAdminCoreScript(icons: AdminScriptIcons): string {
+export function renderAdminCoreScript(icons: AdminScriptIcons, messages: Messages = stringsFor("en")): string {
   const { copyIcon, editIcon, pauseIcon, playIcon, trashIcon } = icons;
   return `
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -41,6 +42,8 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
     const IC_CHART = ${JSON.stringify(ICONS.chart)};
     const IC_REFRESH = ${JSON.stringify(ICONS.refresh)};
     const IC_ALERT = ${JSON.stringify(ICONS.alert)};
+    const L = ${JSON.stringify(messages).replace(/<\//g, "<\\/")};
+    const fmt = (tpl, vars) => tpl.replace(/\\{(\\w+)\\}/g, (_, k) => vars[k] ?? '');
 
     const toast = (msg) => {
       const el = document.getElementById('toast');
@@ -48,8 +51,8 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
       setTimeout(() => el.style.display = 'none', 2500);
     };
     window.copyText = async (text, label) => {
-      try { await navigator.clipboard.writeText(text); toast(label + ' copied'); }
-      catch { toast('Copy failed'); }
+      try { await navigator.clipboard.writeText(text); toast(fmt(L.copied, { label })); }
+      catch { toast(L.copyFailed); }
     };
 
     let activeFilter = 'all';
@@ -73,7 +76,7 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
       document.getElementById('requestHeadersInput').value = '';
       document.getElementById('headerKvWrap').classList.remove('hidden');
       document.getElementById('requestHeadersInput').classList.add('hidden');
-      document.getElementById('toggleRawHeadersBtn').textContent = 'Edit raw';
+      document.getElementById('toggleRawHeadersBtn').textContent = L.editRaw;
     }
 
     window.addHeaderRow = (k = '', v = '') => {
@@ -86,22 +89,22 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
       keyInp.className = 'mono hdr-k';
       keyInp.placeholder = 'Authorization';
       keyInp.value = k;
-      keyInp.setAttribute('aria-label', 'Header name');
+      keyInp.setAttribute('aria-label', L.headerName);
       const valInp = document.createElement('input');
       valInp.type = isSensitiveHeader(k) ? 'password' : 'text';
       valInp.className = 'mono hdr-v';
       valInp.placeholder = 'Bearer ...';
       valInp.value = v;
       valInp.autocomplete = 'off';
-      valInp.setAttribute('aria-label', 'Header value');
+      valInp.setAttribute('aria-label', L.headerValue);
       keyInp.addEventListener('input', () => {
         valInp.type = isSensitiveHeader(keyInp.value) ? 'password' : 'text';
       });
       const rmBtn = document.createElement('button');
       rmBtn.type = 'button';
       rmBtn.className = 'btn-icon danger';
-      rmBtn.title = 'Remove header';
-      rmBtn.setAttribute('aria-label', 'Remove header');
+      rmBtn.title = L.removeHeader;
+      rmBtn.setAttribute('aria-label', L.removeHeader);
       rmBtn.innerHTML = '&times;';
       rmBtn.addEventListener('click', () => row.remove());
       row.append(keyInp, valInp, rmBtn);
@@ -130,7 +133,7 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
         rawHeadersMode = true;
         kvWrap.classList.add('hidden');
         rawEl.classList.remove('hidden');
-        btn.textContent = 'Key-value';
+        btn.textContent = L.keyValue;
       } else {
         const raw = rawEl.value.trim();
         document.getElementById('headerRows').innerHTML = '';
@@ -140,7 +143,7 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
               const obj = JSON.parse(raw);
               for (const [k, v] of Object.entries(obj)) addHeaderRow(k, String(v ?? ''));
             } catch {
-              toast('Invalid JSON — fix before switching to key-value mode');
+              toast(L.invalidJsonHeaders);
               return;
             }
           } else {
@@ -155,7 +158,7 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
         rawHeadersMode = false;
         rawEl.classList.add('hidden');
         kvWrap.classList.remove('hidden');
-        btn.textContent = 'Edit raw';
+        btn.textContent = L.editRaw;
       }
     };
 
@@ -201,9 +204,9 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
       form.reset();
       resetHeaderBuilder();
       document.getElementById('typeSelect').disabled = false;
-      document.getElementById('drawerTitle').textContent = 'New monitor';
-      document.getElementById('drawerSubmitBtn').textContent = 'Create monitor';
-      document.getElementById('savedHeadersHint').textContent = 'Encrypted with AES-256-GCM in the database and never shown publicly.';
+      document.getElementById('drawerTitle').textContent = L.newMonitor;
+      document.getElementById('drawerSubmitBtn').textContent = L.createMonitor;
+      document.getElementById('savedHeadersHint').textContent = L.headersEncryptedHint;
       document.getElementById('clearHeadersWrap').classList.add('hidden');
       document.getElementById('clearHeadersInput').checked = false;
       document.getElementById('advancedHttpWrap').open = false;
@@ -230,13 +233,13 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
       form.elements.expected_body.value = m.expected_body || '';
       form.elements.is_public.checked = m.is_public !== 0;
       form.elements.check_ssl.checked = m.check_ssl !== 0;
-      document.getElementById('drawerTitle').textContent = 'Edit monitor';
-      document.getElementById('drawerSubmitBtn').textContent = 'Save changes';
+      document.getElementById('drawerTitle').textContent = L.editMonitor;
+      document.getElementById('drawerSubmitBtn').textContent = L.saveChanges;
       const hasHeaders = Boolean(m.has_custom_headers);
       const headerNames = Array.isArray(m.custom_header_names) ? m.custom_header_names.join(', ') : '';
       document.getElementById('savedHeadersHint').textContent = hasHeaders
-        ? 'Encrypted headers saved (' + (headerNames || 'present') + '). Leave empty to keep existing values, or add new rows to replace.'
-        : 'Encrypted with AES-256-GCM in the database and never shown publicly.';
+        ? fmt(L.encryptedSaved, { names: headerNames || L.present })
+        : L.headersEncryptedHint;
       document.getElementById('clearHeadersWrap').classList.toggle('hidden', !hasHeaders);
       document.getElementById('clearHeadersInput').checked = false;
       document.getElementById('advancedHttpWrap').open = Boolean(m.expected_body || hasHeaders || (m.failure_threshold && m.failure_threshold !== 2));
@@ -283,11 +286,11 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
       return remH ? d + 'd ' + remH + 'h' : d + 'd';
     }
     function fmtRelTime(ts) {
-      if (!ts) return 'never';
+      if (!ts) return L.never;
       const diff = Date.now() - ts;
-      if (diff < 0) return 'in ' + fmtDurationMs(-diff);
-      if (diff < 15000) return 'just now';
-      return fmtDurationMs(diff) + ' ago';
+      if (diff < 0) return fmt(L.futureTemplate, { v: fmtDurationMs(-diff) });
+      if (diff < 15000) return L.justNow;
+      return fmt(L.agoTemplate, { v: fmtDurationMs(diff) });
     }
     function fmtUtcShort(ts) {
       if (!ts) return '';
@@ -312,10 +315,10 @@ export function renderAdminCoreScript(icons: AdminScriptIcons): string {
       }
       el.classList.remove('hidden');
       el.innerHTML =
-        '<span class="num">Page ' + page + ' of ' + totalPages + ' · ' + total + ' total</span>' +
+        '<span class="num">' + fmt(L.pageOf, { page, pages: totalPages, total }) + '</span>' +
         '<div class="pager-btns">' +
-          '<button class="btn" type="button" ' + (page <= 1 ? 'disabled' : 'onclick="' + fnName + '(' + (page - 1) + ')"') + '>Prev</button>' +
-          '<button class="btn" type="button" ' + (page >= totalPages ? 'disabled' : 'onclick="' + fnName + '(' + (page + 1) + ')"') + '>Next</button>' +
+          '<button class="btn" type="button" ' + (page <= 1 ? 'disabled' : 'onclick="' + fnName + '(' + (page - 1) + ')"') + '>' + L.prev + '</button>' +
+          '<button class="btn" type="button" ' + (page >= totalPages ? 'disabled' : 'onclick="' + fnName + '(' + (page + 1) + ')"') + '>' + L.next + '</button>' +
         '</div>';
     }
 

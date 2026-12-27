@@ -19,8 +19,8 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
       if (intInput) intInput.min = String(minInt);
       if (intHint) {
         intHint.textContent = minInt >= 60
-          ? 'Min 60s on Cloudflare Workers (1-min cron).'
-          : 'Min ' + minInt + 's in this Node/Docker runtime.';
+          ? L.intervalHintCf
+          : fmt(L.intervalHintNode, { n: minInt });
       }
 
       document.getElementById('siteTitleInput').value = settings.site_title || '';
@@ -29,15 +29,15 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
       const hasUploaded = settings.has_uploaded_logo === '1';
       document.getElementById('removeLogoBtn').classList.toggle('hidden', !hasUploaded);
       document.getElementById('logoUploadHint').textContent = hasUploaded
-        ? 'Uploaded logo active (header + favicon). Uploading a new image or saving a URL replaces it.'
-        : 'Auto-compressed to 128x128 WebP (max ' + (maxLogoKb || 64) + ' KB). Also updates the site favicon.';
+        ? L.logoHintUploaded
+        : fmt(L.logoHintMax, { n: maxLogoKb || 64 });
 
       themeCatalog = [
         ...BUILT_IN_THEMES,
         ...(importedThemes || []).map((t) => ({
           id: t.id,
           rawId: t.rawId,
-          name: t.name + ' (imported)',
+          name: fmt(L.importedName, { name: t.name }),
           mode: t.mode,
           swatches: t.swatches,
           imported: true,
@@ -93,7 +93,7 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
         body: JSON.stringify({ brand_logo_data: dataUri })
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) { toast('Logo error: ' + (d.error || 'failed')); return; }
+      if (!res.ok) { toast(fmt(L.logoError, { e: d.error || 'failed' })); return; }
       toast(okMsg);
       setTimeout(() => location.reload(), 400);
     }
@@ -101,11 +101,11 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
     document.getElementById('logoFileInput').addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      try { await saveLogoData(await compressLogoFile(file), 'Logo uploaded — reloading...'); }
+      try { await saveLogoData(await compressLogoFile(file), L.logoUploaded); }
       catch (err) { toast(err && err.message ? err.message : 'Failed to process image'); }
       finally { e.target.value = ''; }
     });
-    document.getElementById('removeLogoBtn').addEventListener('click', () => saveLogoData('', 'Uploaded logo removed — reloading...'));
+    document.getElementById('removeLogoBtn').addEventListener('click', () => saveLogoData('', L.logoRemoved));
 
     document.getElementById('brandForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -118,8 +118,8 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
         })
       });
       const d = await res.json();
-      if (!res.ok) { toast('Error: ' + (d.error || 'failed')); return; }
-      toast('Brand saved — reloading...');
+      if (!res.ok) { toast(fmt(L.errorPrefix, { e: d.error || 'failed' })); return; }
+      toast(L.brandSaved);
       setTimeout(() => location.reload(), 400);
     });
 
@@ -140,7 +140,7 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
         }
       };
       document.getElementById('customThemeJson').value = JSON.stringify(tpl, null, 2);
-      toast('Template loaded');
+      toast(L.templateLoaded);
     };
     async function importThemeText(rawText) {
       const res = await fetch('/api/admin/themes', {
@@ -148,9 +148,9 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
         body: JSON.stringify({ theme_json: rawText })
       });
       const d = await res.json();
-      if (!res.ok) { toast('Invalid theme: ' + (d.error || 'validation failed')); return; }
+      if (!res.ok) { toast(fmt(L.invalidTheme, { e: d.error || 'validation failed' })); return; }
       document.getElementById('customThemeWrap').classList.add('hidden');
-      toast('Theme "' + d.name + '" imported');
+      toast(fmt(L.themeImported, { name: d.name }));
       await loadAdmin();
       document.getElementById('themeSelect').value = d.id;
       syncThemePreviewMeta();
@@ -168,9 +168,9 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
     document.getElementById('deleteThemeBtn').addEventListener('click', async () => {
       const id = document.getElementById('themeSelect').value;
       const found = themeCatalog.find((t) => t.id === id && t.imported);
-      if (!found || !confirm('Remove this imported theme?')) return;
+      if (!found || !confirm(L.removeThemeConfirm)) return;
       await fetch('/api/admin/themes/' + encodeURIComponent(found.rawId), { method: 'DELETE' });
-      toast('Theme removed');
+      toast(L.themeRemoved);
       loadAdmin();
     });
     document.getElementById('saveThemeBtn').addEventListener('click', async () => {
@@ -180,8 +180,8 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
         body: JSON.stringify({ theme_preset: preset })
       });
       const d = await res.json();
-      if (!res.ok) { toast('Error: ' + (d.error || 'failed')); return; }
-      toast('Theme applied — reloading...');
+      if (!res.ok) { toast(fmt(L.errorPrefix, { e: d.error || 'failed' })); return; }
+      toast(L.themeApplied);
       setTimeout(() => location.reload(), 400);
     });
 
@@ -203,14 +203,14 @@ export function renderAdminAppearanceScript(builtInThemeMeta: BuiltInThemeMeta[]
             body: text
           });
           const data = await res.json();
-          if (!res.ok) { toast('Import failed: ' + (data.error || 'invalid config')); return; }
+          if (!res.ok) { toast(fmt(L.importFailed, { e: data.error || 'invalid config' })); return; }
           const imp = data.imported || {};
           const skipCount = Array.isArray(data.skipped) ? data.skipped.length : 0;
-          const skipNote = skipCount ? ' (' + skipCount + ' skipped)' : '';
-          toast('Imported ' + (imp.monitors || 0) + ' monitors, ' + (imp.alert_channels || 0) + ' alerts from ' + (data.source_format || 'config') + skipNote);
+          const skipNote = skipCount ? fmt(L.skippedSuffix, { n: skipCount }) : '';
+          toast(fmt(L.importedSummary, { m: imp.monitors || 0, a: imp.alert_channels || 0, src: data.source_format || 'config', skip: skipNote }));
           loadAdmin();
         } catch {
-          toast('Import failed — check file format');
+          toast(L.importFailedPlain);
         } finally {
           e.target.value = '';
         }

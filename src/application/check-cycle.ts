@@ -11,6 +11,7 @@ import {
 import { performHttpCheck } from "../infrastructure/http-prober.js";
 import { pingPeerWatchdog, verifyDownWithPeer } from "../infrastructure/peer-client.js";
 import { lookupSslExpiryMs, SSL_RETRY_BACKOFF_MS } from "../infrastructure/ssl-inspector.js";
+import { logEvent } from "../log.js";
 import type { Env, MonitorRow } from "../types.js";
 import { flushExpiredSilences, handleStatusTransition, queueStillDownReminders } from "./incident-lifecycle.js";
 
@@ -216,6 +217,8 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   alertsRetried: number;
   alertsDeliveredOnRetry: number;
 }> {
+  const cycleStartedAt = Date.now();
+  logEvent("check_cycle_start", { now_ms: nowMs });
   const maxChecks = Math.min(Math.max(Number(env.MAX_CHECKS_PER_CRON || "25"), 1), 40);
   const sslWarnDays = Math.max(Number(env.SSL_WARN_DAYS || "14"), 1);
   const retentionDays = Math.max(Number(env.HISTORY_RETENTION_DAYS || "30"), 7);
@@ -287,12 +290,13 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff),
     env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
     pruneAlertDeliveriesStatement(env, nowMs - 14 * DAY_MS),
+    env.DB.prepare("DELETE FROM audit_log WHERE ts < ?").bind(incidentCutoff),
   ]);
 
   // 5. Optional watchdog ping to a federated peer instance (zero-cost dead-man's switch for Toudai itself)
   await pingPeerWatchdog(env, fetchImpl);
 
-  return {
+  const result = {
     httpChecked,
     heartbeatsChecked,
     sslChecked,
@@ -300,6 +304,8 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     alertsRetried: queue.attempted,
     alertsDeliveredOnRetry: queue.sent,
   };
+  logEvent("check_cycle_finish", { duration_ms: Date.now() - cycleStartedAt, ...result });
+  return result;
 }
 
 export async function recordHeartbeatPing(env: Env, token: string, nowMs = Date.now()): Promise<MonitorRow | null> {

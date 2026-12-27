@@ -23,7 +23,7 @@ export function renderAdminMonitorsScript(): string {
       }
       const tbody = document.getElementById('monitorsBody');
       if (!list.length) {
-        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-secondary);padding:24px 16px">No monitors match this filter.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-secondary);padding:24px 16px">' + L.noMonitorsMatch + '</td></tr>';
       } else {
         const nowMs = Date.now();
         tbody.innerHTML = list.map((m) => {
@@ -31,7 +31,7 @@ export function renderAdminMonitorsScript(): string {
           const curlCmd = pingUrl ? 'curl -fsS -m 10 ' + pingUrl : '';
           const badgeMd = m.is_public ? '![' + String(m.name || 'Status').replace(/[\\[\\]]/g, '') + '](' + location.origin + '/badge/' + m.id + '.svg)' : '';
           const pillCls = m.is_paused ? 'warn' : (m.status === 'pending' ? 'muted' : m.status);
-          const pillTxt = m.is_paused ? 'Paused' : (m.status === 'up' ? 'Up' : m.status === 'down' ? 'Down' : 'Pending');
+          const pillTxt = m.is_paused ? L.paused : (m.status === 'up' ? L.up : m.status === 'down' ? L.down : L.pending);
           const uptimeHtml = m.uptime_24h != null
             ? html\`<span class="num mono" style="font-weight:500;\${m.status === 'down' || m.uptime_24h < 99 ? 'color:var(--down)' : ''}">\${Number(m.uptime_24h).toFixed(2)}%</span>\`
             : '';
@@ -46,13 +46,13 @@ export function renderAdminMonitorsScript(): string {
           if (m.type === 'http' && m.check_ssl === 1 && m.ssl_expires_at != null) {
             const days = Math.floor((m.ssl_expires_at - nowMs) / 86400000);
             const sslCls = days < 0 ? 'down' : (days <= 14 ? 'warn' : 'up');
-            const sslTxt = days < 0 ? 'Expired' : days + 'd';
+            const sslTxt = days < 0 ? L.expired : days + 'd';
             sslHtml = html\`<span class="pill \${sslCls} mono num">\${sslTxt}</span>\`;
           }
-          const privBadge = m.is_public === 0 ? '<span class="pill private">Private</span>' : '';
+          const privBadge = m.is_public === 0 ? '<span class="pill private">' + L.private + '</span>' : '';
           const isSilenced = m.silenced_until != null && m.silenced_until > nowMs;
           const silenceBadge = isSilenced
-            ? html\`<span class="pill warn" title="Alerts silenced until \${fmtUtcShort(m.silenced_until)} UTC">Silenced · \${fmtDurationMs(m.silenced_until - nowMs)}</span>\`
+            ? html\`<span class="pill warn" title="\${fmt(L.silencedUntilTitle, { t: fmtUtcShort(m.silenced_until) })}">\${L.silenced} · \${fmtDurationMs(m.silenced_until - nowMs)}</span>\`
             : '';
           return html\`<tr class="mon-row" onclick="onMonitorRowClick(event,'\${m.id}')">
             <td><div class="mon-name-row"><button type="button" class="mon-open-btn" onclick="openMonitorDetail('\${m.id}')">\${m.name}</button>\${raw(privBadge)}\${raw(silenceBadge)}</div><span class="target-sub mono">\${m.url || pingUrl || ''}</span></td>
@@ -62,13 +62,13 @@ export function renderAdminMonitorsScript(): string {
             <td style="text-align:right">\${raw(latencyHtml)}</td>
             <td>\${raw(sslHtml)}</td>
             <td style="text-align:right"><div class="actions">
-              <button class="btn-icon ghost" title="View detailed metrics" aria-label="View detailed metrics" onclick="openMonitorDetail('\${m.id}')">\${raw(IC_CHART)}</button>
-              \${curlCmd ? raw(html\`<button class="btn-icon ghost" title="Copy curl command" aria-label="Copy curl" onclick="copyText('\${curlCmd}','curl command')">\${raw(IC_COPY)}</button>\`) : ''}
-              \${badgeMd ? raw(html\`<button class="btn-icon ghost" title="Copy SVG badge Markdown" aria-label="Copy SVG badge" onclick="copyText('\${badgeMd}','Badge markdown')">\${raw(IC_SHIELD)}</button>\`) : ''}
-              <button class="btn-icon ghost" title="\${isSilenced ? 'End maintenance silence' : 'Silence alerts (maintenance)'}" aria-label="\${isSilenced ? 'End maintenance silence' : 'Silence alerts'}" onclick="silenceMonitor('\${m.id}',\${isSilenced ? 'true' : 'false'})">\${raw(IC_BELL)}</button>
-              <button class="btn-icon ghost" title="Edit monitor" aria-label="Edit monitor" onclick="openEditMonitor('\${m.id}')">\${raw(IC_EDIT)}</button>
-              <button class="btn-icon ghost" title="\${m.is_paused ? 'Resume' : 'Pause'}" aria-label="\${m.is_paused ? 'Resume' : 'Pause'}" onclick="togglePause('\${m.id}',\${m.is_paused ? 0 : 1})">\${raw(m.is_paused ? IC_PLAY : IC_PAUSE)}</button>
-              <button class="btn-icon danger" title="Delete" aria-label="Delete" onclick="delMonitor('\${m.id}')">\${raw(IC_TRASH)}</button>
+              <button class="btn-icon ghost" title="\${L.viewMetrics}" aria-label="\${L.viewMetrics}" onclick="openMonitorDetail('\${m.id}')">\${raw(IC_CHART)}</button>
+              \${curlCmd ? raw(html\`<button class="btn-icon ghost" title="\${L.copyCurl}" aria-label="\${L.copyCurl}" onclick="copyText('\${curlCmd}','\${L.curlCommand}')">\${raw(IC_COPY)}</button>\`) : ''}
+              \${badgeMd ? raw(html\`<button class="btn-icon ghost" title="\${L.copyBadge}" aria-label="\${L.copyBadge}" onclick="copyText('\${badgeMd}','\${L.badgeMarkdown}')">\${raw(IC_SHIELD)}</button>\`) : ''}
+              <button class="btn-icon ghost" title="\${isSilenced ? L.endSilence : L.silenceAlerts}" aria-label="\${isSilenced ? L.endSilence : L.silenceAlerts}" onclick="silenceMonitor('\${m.id}',\${isSilenced ? 'true' : 'false'})">\${raw(IC_BELL)}</button>
+              <button class="btn-icon ghost" title="\${L.editMonitor}" aria-label="\${L.editMonitor}" onclick="openEditMonitor('\${m.id}')">\${raw(IC_EDIT)}</button>
+              <button class="btn-icon ghost" title="\${m.is_paused ? L.resume : L.pause}" aria-label="\${m.is_paused ? L.resume : L.pause}" onclick="togglePause('\${m.id}',\${m.is_paused ? 0 : 1})">\${raw(m.is_paused ? IC_PLAY : IC_PAUSE)}</button>
+              <button class="btn-icon danger" title="\${L.delete}" aria-label="\${L.delete}" onclick="delMonitor('\${m.id}')">\${raw(IC_TRASH)}</button>
             </div></td>
           </tr>\`;
         }).join('');
@@ -85,7 +85,7 @@ export function renderAdminMonitorsScript(): string {
         }
       }
       if (!pts.length) {
-        return '<div style="padding:26px 0;text-align:center;color:var(--text-secondary);font-size:12.5px">No HTTP latency samples recorded in this window yet.</div>';
+        return '<div style="padding:26px 0;text-align:center;color:var(--text-secondary);font-size:12.5px">' + L.noLatencySamples + '</div>';
       }
       const W = 920;
       const H = 148;
@@ -136,7 +136,7 @@ export function renderAdminMonitorsScript(): string {
       const ticks = [0, Math.floor((buckets.length - 1) * 0.25), Math.floor((buckets.length - 1) * 0.5), Math.floor((buckets.length - 1) * 0.75), buckets.length - 1]
         .filter((v, i, arr) => v >= 0 && arr.indexOf(v) === i);
       const xLabels = ticks.map((idx, pos) => {
-        const lbl = pos === ticks.length - 1 ? 'Now' : fmtAxisTime(buckets[idx].start_at, winKey);
+        const lbl = pos === ticks.length - 1 ? L.statNow : fmtAxisTime(buckets[idx].start_at, winKey);
         return html\`<span>\${lbl}</span>\`;
       }).join('');
 
@@ -147,7 +147,7 @@ export function renderAdminMonitorsScript(): string {
       if (!activeMonitorId) return;
       const res = await fetch('/api/admin/monitors/' + encodeURIComponent(activeMonitorId) + '/metrics?window=' + encodeURIComponent(detailWindow));
       if (!res.ok) {
-        toast('Could not load monitor metrics');
+        toast(L.couldNotLoadMetrics);
         closeMonitorDetail();
         return;
       }
@@ -166,8 +166,8 @@ export function renderAdminMonitorsScript(): string {
       const res = await fetch('/api/admin/monitors/' + encodeURIComponent(activeMonitorId) + '/logs?' + params.toString());
       if (!res.ok) return;
       const data = await res.json();
-      document.getElementById('logFilterAll').textContent = 'All (' + Number(data.total_all || 0).toLocaleString() + ')';
-      document.getElementById('logFilterErrors').textContent = 'Errors only (' + Number(data.total_errors || 0).toLocaleString() + ')';
+      document.getElementById('logFilterAll').textContent = fmt(L.allCount, { n: Number(data.total_all || 0).toLocaleString() });
+      document.getElementById('logFilterErrors').textContent = fmt(L.errorsCount, { n: Number(data.total_errors || 0).toLocaleString() });
       document.querySelectorAll('#sec-monitor-detail [data-log-filter]').forEach((b) => {
         const isAct = b.dataset.logFilter === detailLogFilter;
         b.classList.toggle('active', isAct);
@@ -178,15 +178,15 @@ export function renderAdminMonitorsScript(): string {
       const logs = data.logs || [];
       const isHb = activeMonitorData && activeMonitorData.type === 'heartbeat';
       if (!logs.length) {
-        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-secondary);padding:20px 16px">' + (detailLogFilter === 'errors' ? 'No errors recorded in check history.' : 'No check logs recorded yet.') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-secondary);padding:20px 16px">' + (detailLogFilter === 'errors' ? L.noErrorsRecorded : L.noCheckLogs) + '</td></tr>';
       } else {
         tbody.innerHTML = logs.map((l) => {
           const isUp = l.status === 'up';
-          const statusLbl = isHb ? (isUp ? 'Ping OK' : 'Missed') : (isUp ? 'Up' : 'Down');
+          const statusLbl = isHb ? (isUp ? L.pingOk : L.missed) : (isUp ? L.up : L.down);
           const codeTxt = isHb ? 'PING' : (l.status_code != null ? String(l.status_code) : (isUp ? '200' : 'ERR'));
           const codeCls = isHb ? 'muted' : (isUp ? 'up' : 'down');
           const latTxt = l.latency_ms != null ? l.latency_ms.toLocaleString() + ' ms' : '';
-          const msgTxt = l.error ? l.error : (isHb ? 'Heartbeat received on schedule' : 'OK');
+          const msgTxt = l.error ? l.error : (isHb ? L.heartbeatReceived : 'OK');
           return html\`<tr>
             <td class="mono num" style="color:var(--text-secondary);white-space:nowrap">\${fmtUtcShort(l.checked_at)}</td>
             <td><span class="pill \${isUp ? 'up' : 'down'}"><span class="dot \${isUp ? 'up' : 'down'}"></span>\${statusLbl}</span></td>
@@ -241,10 +241,10 @@ export function renderAdminMonitorsScript(): string {
         const res = await fetch('/api/admin/monitors/' + encodeURIComponent(id) + '/check-now', { method: 'POST' });
         const d = await res.json().catch(() => ({}));
         if (!res.ok) {
-          toast('Check failed: ' + (d.error || 'error'));
+          toast(fmt(L.checkFailed, { e: d.error || 'error' }));
           return;
         }
-        toast(d.rawStatus === 'up' ? 'Check OK (' + (d.latencyMs ?? 0) + 'ms)' : 'Check failed: ' + (d.error || 'down'));
+        toast(d.rawStatus === 'up' ? fmt(L.checkOk, { ms: d.latencyMs ?? 0 }) : fmt(L.checkFailed, { e: d.error || 'down' }));
         await Promise.all([loadDetailMetrics(), loadDetailLogs(1), loadMonitors(monitorsPage), loadIncidents(incidentsPage)]);
       } finally {
         if (btn) btn.disabled = false;

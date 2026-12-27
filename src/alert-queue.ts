@@ -11,6 +11,7 @@
  * dies mid-delivery, the lease simply expires and the next cycle retries.
  */
 import { deliverToChannel, listActiveChannels, resolveChannelRef } from "./alerts.js";
+import { logEvent } from "./log.js";
 import type { AlertEvent, Env } from "./types.js";
 
 export const MAX_DELIVERY_ATTEMPTS = 8;
@@ -171,6 +172,13 @@ export async function enqueueAlert(
 
   const outcomes = await Promise.all(rows.map((row) => attemptDelivery(env, row, nowMs, fetchImpl)));
   const sent = outcomes.filter((o) => o === "sent").length;
+  logEvent("alert_dispatch", {
+    alert_event: evt.event,
+    monitor_id: monitorId,
+    queued: rows.length,
+    sent,
+    failed: rows.length - sent,
+  });
   return { queued: rows.length, sent, failed: rows.length - sent };
 }
 
@@ -198,12 +206,14 @@ export async function processAlertQueue(
     .all<Pick<AlertDeliveryRow, "id" | "channel_ref" | "payload" | "attempts">>();
 
   const outcomes = await Promise.all(results.map((row) => attemptDelivery(env, row, nowMs, fetchImpl)));
-  return {
+  const result = {
     attempted: outcomes.filter((o) => o !== "skipped").length,
     sent: outcomes.filter((o) => o === "sent").length,
     retrying: outcomes.filter((o) => o === "retry").length,
     failed: outcomes.filter((o) => o === "failed").length,
   };
+  if (result.attempted > 0) logEvent("alert_queue_retry", { ...result });
+  return result;
 }
 
 /** Prunes finished deliveries (sent/failed/superseded) older than the cutoff. */

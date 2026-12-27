@@ -5,6 +5,7 @@ import {
   monitorTargetLabel,
   parseAlertRepeatMinutes,
 } from "../domain/monitor-policy.js";
+import { logEvent } from "../log.js";
 import type { Env, MonitorRow } from "../types.js";
 
 export async function handleStatusTransition(
@@ -18,6 +19,13 @@ export async function handleStatusTransition(
 ): Promise<void> {
   const prev = monitor.status;
   if (prev === newStatus) return;
+  logEvent("monitor_transition", {
+    monitor_id: monitor.id,
+    monitor_name: monitor.name,
+    from: prev,
+    to: newStatus,
+    silenced: isMonitorSilenced(monitor, nowMs),
+  });
 
   const silenced = isMonitorSilenced(monitor, nowMs);
 

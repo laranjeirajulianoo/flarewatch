@@ -157,7 +157,64 @@ Both features are 100% opt-in; when `PEER_VERIFY_TOKEN` is unset, `POST /api/pee
 | `INCIDENT_RETENTION_DAYS` | `90` | Days of resolved `incidents` kept before automatic pruning |
 | `ALERT_REPEAT_MINUTES` | `60` | Minutes between `STILL DOWN` reminders (`0` disables) |
 | `COMPACT_LOG_INTERVAL_SEC` | `0` *(log all)* | When set (`60–3600`), writes routine `UP` `check_logs` at most once per bucket to stretch D1 Free Tier writes |
+| `HEARTBEAT_REQUIRE_POST` | `0` | Set to `1` to reject `GET`/`HEAD` heartbeat pings with `405`; `POST` only (token via path, `Authorization: Bearer`, or `X-Ping-Token` header) |
+| `LOCALE` | `en` | UI language for the admin and public status page: `en`, `pt-BR` or `es` (see [Adding a language](#adding-a-language)); unknown values fall back to English |
 | `PEER_HEARTBEAT_URL` | *(unset)* | Optional peer `/api/ping/:token` URL pinged at the end of every cron cycle |
 | `PEER_VERIFY_URL` | *(unset)* | Optional peer `/api/peer/probe` URL queried before declaring a monitor `DOWN` |
 | `PEER_VERIFY_TOKEN` | *(unset)* | Shared Bearer secret enabling `POST /api/peer/probe` and peer down-verification |
 | `PORT` / `HOST` / `DB_PATH` | `8787` / `0.0.0.0` / `./data/toudai.sqlite` | Node.js & Docker standalone server settings |
+
+
+## Heartbeat ping forms
+
+A heartbeat monitor accepts its token in three forms:
+
+```bash
+# Path form (simplest; token appears in proxy/access logs)
+curl -fsS -m 10 https://status.example.com/api/ping/<TOKEN>
+
+# Header form (token stays out of URLs and logs) — preferred
+curl -fsS -m 10 -X POST https://status.example.com/api/ping -H "X-Ping-Token: <TOKEN>"
+curl -fsS -m 10 -X POST https://status.example.com/api/ping -H "Authorization: Bearer <TOKEN>"
+```
+
+By default `GET`/`HEAD` pings work for compatibility with simple cron setups.
+Set `HEARTBEAT_REQUIRE_POST=1` to reject them with `405`, so link previews,
+scanners or browser prefetches cannot fake a job run.
+
+## Structured logs & audit trail
+
+The check cycle emits single-line JSON logs to stdout (Workers Logs / `wrangler
+tail` on Cloudflare, container stdout on Docker): `check_cycle_start`,
+`check_cycle_finish` (with counts and `duration_ms`), `monitor_transition`,
+`alert_dispatch` and `alert_queue_retry`. Successful checks are not logged.
+
+Admin mutations (monitor/channel create, update, pause, silence, delete,
+config import, delivery retry) are recorded in the `audit_log` table and
+readable at `GET /api/admin/audit-log` (admin auth, paginated). Entries hold
+action, target and a minimal secret-free detail — never tokens or webhook
+URLs — and are pruned with the incident retention window.
+
+## Adding a language
+
+The UI language is selected with the `LOCALE` variable (`en` by default;
+`pt-BR` and `es` ship built in). Values are matched case-insensitively,
+`_` counts as `-`, and a bare or unregistered-region language resolves to
+the registered locale for that language when there is exactly one
+(`pt` → `pt-BR`, `es-ES` → `es`). Anything unknown falls back to English.
+
+Locales live in `src/i18n/`, one dictionary module per language, registered
+in `src/i18n/index.ts`. English (`src/i18n/en.ts`) is the source dictionary:
+its keys define the message contract. To add a language:
+
+1. Create `src/i18n/<code>.ts` exporting a dictionary typed
+   `satisfies PartialMessages` (import the type from `./en.js`). Translate
+   as many keys as you can — omitted keys automatically fall back to
+   English, and unknown keys are a type error. Keep `{placeholder}` tokens
+   intact; they are filled in at render time.
+2. Register it in `localeRegistry` in `src/i18n/index.ts` with a display
+   label, e.g. `fr: { label: "Français", messages: fr }`.
+
+That is all: the `Locale` type, `resolveLocale` validation and both pages
+(admin and public status) pick the new language up from the registry, and
+`LOCALE=<code>` starts serving it.

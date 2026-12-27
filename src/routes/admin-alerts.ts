@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { MAX_DELIVERY_ATTEMPTS, processAlertQueue } from "../alert-queue.js";
 import { type AlertChannelRow, type AlertChannelType, dispatchAlert, sendToChannel } from "../alerts.js";
+import { recordAudit } from "../audit.js";
 import { generateToken, validateExternalUrl } from "../security.js";
 import type { Env } from "../types.js";
 
@@ -48,6 +49,7 @@ adminAlertRoutes.post("/api/admin/alerts", async (c) => {
     .bind(id, name, type, check.url.toString(), now, now)
     .run();
 
+  await recordAudit(c.env, "channel.create", "alert_channel", id, `${name} (${type})`);
   return c.json({ ok: true, id }, 201);
 });
 
@@ -59,12 +61,17 @@ adminAlertRoutes.patch("/api/admin/alerts/:id", async (c) => {
   await c.env.DB.prepare("UPDATE alert_channels SET is_enabled = ?, updated_at = ? WHERE id = ?")
     .bind(enabled, Date.now(), id)
     .run();
+  await recordAudit(c.env, enabled ? "channel.enable" : "channel.disable", "alert_channel", id);
   return c.json({ ok: true });
 });
 
 adminAlertRoutes.delete("/api/admin/alerts/:id", async (c) => {
   const id = c.req.param("id");
+  const existing = await c.env.DB.prepare("SELECT name FROM alert_channels WHERE id = ?")
+    .bind(id)
+    .first<{ name: string }>();
   await c.env.DB.prepare("DELETE FROM alert_channels WHERE id = ?").bind(id).run();
+  await recordAudit(c.env, "channel.delete", "alert_channel", id, existing?.name);
   return c.json({ ok: true });
 });
 
@@ -137,6 +144,7 @@ adminAlertRoutes.post("/api/admin/alert-deliveries/:id/retry", async (c) => {
     .bind(now, now, id)
     .run();
   if (Number(res.meta?.changes ?? 0) !== 1) return c.json({ error: "Only failed deliveries can be retried" }, 409);
+  await recordAudit(c.env, "delivery.retry", "alert_delivery", String(id));
   const run = await processAlertQueue(c.env, now);
   return c.json({ ok: true, ...run });
 });
