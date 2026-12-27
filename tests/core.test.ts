@@ -895,7 +895,7 @@ describe("admin detailed metrics, logs & single-monitor check-now", () => {
       };
       const privRow = listData.monitors.find((m) => m.id === "m-priv-ssl");
       expect(privRow?.is_public).toBe(0);
-      expect(privRow?.uptime_24h).toBe(80);
+      expect(privRow?.uptime_24h).toBe(99.72);
       expect(privRow?.checks_24h).toBe(10);
 
       const metRes = await app.fetch(
@@ -914,13 +914,14 @@ describe("admin detailed metrics, logs & single-monitor check-now", () => {
       expect(met.window.key).toBe("24h");
       expect(met.window.bucket_count).toBe(48);
       expect(met.buckets).toHaveLength(48);
-      expect(met.summary.uptime_pct).toBe(80);
+      expect(met.summary.uptime_pct).toBe(99.72);
       expect(met.summary.total_checks).toBe(10);
       expect(met.summary.down_checks).toBe(2);
       expect(met.summary.incidents_count).toBe(1);
       expect(met.summary.mttr_ms).toBe(240_000);
       expect(met.summary.downtime_ms).toBe(240_000);
-      expect(met.latency).toEqual({ avg_ms: 208, p50_ms: 90, p95_ms: 1000, p99_ms: 1000 });
+      // Latency stats exclude failed/down checks (400ms, 1000ms) and only reflect the 8 successful samples [50..120]
+      expect(met.latency).toEqual({ avg_ms: 85, p50_ms: 80, p95_ms: 120, p99_ms: 120 });
       expect(met.ssl?.status).toBe("ok");
       expect(met.ssl?.days_left).toBeGreaterThanOrEqual(44);
       expect(met.incidents[0]?.reason).toBe("Expected HTTP 200, got 502");

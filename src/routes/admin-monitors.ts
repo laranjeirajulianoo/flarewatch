@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { invalidateStatusCache } from "../cache.js";
 import { checkSingleMonitor, getMinIntervalSec, runCronCycle } from "../checker.js";
 import { decryptMonitorHeaders, encryptMonitorHeaders } from "../crypto.js";
+import { computeDowntimeMs, computeUptimePct } from "../metrics.js";
 import { parsePagination } from "../middleware/auth.js";
 import {
   generateToken,
@@ -79,40 +80,63 @@ adminMonitorRoutes.get("/api/admin/monitors", async (c) => {
 
   const total = Number(countRow?.total ?? 0);
   const ids = rows.results.map((r) => r.id);
-  const uptimeMap = new Map<string, { uptime24h: number | null; checks24h: number }>();
+  const now = Date.now();
+  const since = now - DAY_MS;
+  const checksMap = new Map<string, number>();
+  const incidentsByMonitor = new Map<string, Array<{ started_at: number; resolved_at: number | null }>>();
 
   if (ids.length > 0) {
-    const since = Date.now() - DAY_MS;
     const placeholders = ids.map(() => "?").join(", ");
-    const stats = await c.env.DB.prepare(
-      `SELECT monitor_id,
-              COUNT(*) AS total_checks,
-              SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END) AS up_checks
-       FROM check_logs
-       WHERE monitor_id IN (${placeholders}) AND checked_at >= ?
-       GROUP BY monitor_id`,
-    )
-      .bind(...ids, since)
-      .all<{ monitor_id: string; total_checks: number; up_checks: number }>();
+    const [stats, incRes] = await Promise.all([
+      c.env.DB.prepare(
+        `SELECT monitor_id, COUNT(*) AS total_checks
+         FROM check_logs
+         WHERE monitor_id IN (${placeholders}) AND checked_at >= ?
+         GROUP BY monitor_id`,
+      )
+        .bind(...ids, since)
+        .all<{ monitor_id: string; total_checks: number }>(),
+      c.env.DB.prepare(
+        `SELECT monitor_id, started_at, resolved_at
+         FROM incidents
+         WHERE monitor_id IN (${placeholders}) AND kind = 'downtime'
+           AND (resolved_at IS NULL OR resolved_at >= ?)`,
+      )
+        .bind(...ids, since)
+        .all<{ monitor_id: string; started_at: number; resolved_at: number | null }>(),
+    ]);
 
     for (const s of stats.results) {
-      const totalC = Number(s.total_checks ?? 0);
-      const upC = Number(s.up_checks ?? 0);
-      uptimeMap.set(s.monitor_id, {
-        uptime24h: totalC > 0 ? Math.round((upC / totalC) * 10000) / 100 : null,
-        checks24h: totalC,
-      });
+      checksMap.set(s.monitor_id, Number(s.total_checks ?? 0));
+    }
+    for (const inc of incRes.results) {
+      let arr = incidentsByMonitor.get(inc.monitor_id);
+      if (!arr) {
+        arr = [];
+        incidentsByMonitor.set(inc.monitor_id, arr);
+      }
+      arr.push({ started_at: inc.started_at, resolved_at: inc.resolved_at });
     }
   }
 
   const redacted = await Promise.all(
     rows.results.map(async (r) => {
       const base = await redactMonitorForAdmin(c.env, r);
-      const u = uptimeMap.get(r.id);
+      const checks24h = checksMap.get(r.id) ?? 0;
+      const incs = incidentsByMonitor.get(r.id) ?? [];
+      const downtimeMs = computeDowntimeMs(incs, since, now);
+      const hasData = checks24h > 0 || incs.length > 0 || r.last_checked_at !== null;
+      const uptime24h = computeUptimePct({
+        windowStartMs: since,
+        windowEndMs: now,
+        createdAtMs: r.created_at,
+        downtimeMs,
+        hasData,
+      });
       return {
         ...base,
-        uptime_24h: u?.uptime24h ?? null,
-        checks_24h: u?.checks24h ?? 0,
+        uptime_24h: uptime24h,
+        checks_24h: checks24h,
       };
     }),
   );
@@ -142,8 +166,8 @@ adminMonitorRoutes.get("/api/admin/monitors/:id/metrics", async (c) => {
       `SELECT COUNT(*) AS total_checks,
               SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END) AS up_checks,
               SUM(CASE WHEN status = 'down' THEN 1 ELSE 0 END) AS down_checks,
-              COUNT(latency_ms) AS latency_count,
-              AVG(latency_ms) AS avg_latency_ms
+              SUM(CASE WHEN status = 'up' AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) AS latency_count,
+              AVG(CASE WHEN status = 'up' AND latency_ms IS NOT NULL THEN latency_ms END) AS avg_latency_ms
        FROM check_logs
        WHERE monitor_id = ? AND checked_at >= ? AND checked_at <= ?`,
     )
@@ -160,8 +184,8 @@ adminMonitorRoutes.get("/api/admin/monitors/:id/metrics", async (c) => {
               COUNT(*) AS total,
               SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END) AS up_count,
               SUM(CASE WHEN status = 'down' THEN 1 ELSE 0 END) AS down_count,
-              AVG(CASE WHEN latency_ms IS NOT NULL THEN latency_ms END) AS avg_latency_ms,
-              MAX(CASE WHEN latency_ms IS NOT NULL THEN latency_ms END) AS max_latency_ms
+              AVG(CASE WHEN status = 'up' AND latency_ms IS NOT NULL THEN latency_ms END) AS avg_latency_ms,
+              MAX(CASE WHEN status = 'up' AND latency_ms IS NOT NULL THEN latency_ms END) AS max_latency_ms
        FROM check_logs
        WHERE monitor_id = ? AND checked_at >= ? AND checked_at <= ?
        GROUP BY bucket_idx
@@ -197,16 +221,15 @@ adminMonitorRoutes.get("/api/admin/monitors/:id/metrics", async (c) => {
   const upChecks = Number(summaryRow?.up_checks ?? 0);
   const downChecks = Number(summaryRow?.down_checks ?? 0);
   const latencyCount = Number(summaryRow?.latency_count ?? 0);
-  const uptimePct = totalChecks > 0 ? Math.round((upChecks / totalChecks) * 10000) / 100 : null;
 
-  // Bounded SQL percentile lookups (no large in-memory arrays in Worker)
+  // Bounded SQL percentile lookups (successful checks only; no large in-memory arrays in Worker)
   let latency: { avg_ms: number; p50_ms: number; p95_ms: number; p99_ms: number } | null = null;
   if (monitor.type === "http" && latencyCount > 0 && summaryRow?.avg_latency_ms != null) {
     const off50 = Math.min(latencyCount - 1, Math.max(0, Math.ceil(0.5 * latencyCount) - 1));
     const off95 = Math.min(latencyCount - 1, Math.max(0, Math.ceil(0.95 * latencyCount) - 1));
     const off99 = Math.min(latencyCount - 1, Math.max(0, Math.ceil(0.99 * latencyCount) - 1));
     const pctSql = `SELECT latency_ms FROM check_logs
-                    WHERE monitor_id = ? AND checked_at >= ? AND checked_at <= ? AND latency_ms IS NOT NULL
+                    WHERE monitor_id = ? AND checked_at >= ? AND checked_at <= ? AND status = 'up' AND latency_ms IS NOT NULL
                     ORDER BY latency_ms ASC LIMIT 1 OFFSET ?`;
     const [r50, r95, r99] = await Promise.all([
       c.env.DB.prepare(pctSql).bind(id, startMs, nowMs, off50).first<{ latency_ms: number }>(),
@@ -286,22 +309,20 @@ adminMonitorRoutes.get("/api/admin/monitors/:id/metrics", async (c) => {
   // Incidents & MTTR (window-scoped summary + full 90d monitor list)
   let windowIncidentsCount = 0;
   let ongoingCount = 0;
-  let downtimeMs = 0;
   let resolvedCountInWindow = 0;
   let resolvedTotalDurationMs = 0;
+  const downtimeIntervals: Array<{ started_at: number; resolved_at: number | null }> = [];
 
   const incidents = incidentRows.results.map((inc) => {
     const isOngoing = inc.resolved_at === null;
     const endAt = inc.resolved_at ?? nowMs;
     const durationMs = Math.max(0, endAt - inc.started_at);
     if (inc.kind === "downtime") {
+      downtimeIntervals.push({ started_at: inc.started_at, resolved_at: inc.resolved_at });
       if (isOngoing) ongoingCount++;
       const overlapsWindow = inc.started_at <= nowMs && endAt >= startMs;
       if (overlapsWindow) {
         windowIncidentsCount++;
-        const clampedStart = Math.max(inc.started_at, startMs);
-        const clampedEnd = Math.min(endAt, nowMs);
-        downtimeMs += Math.max(0, clampedEnd - clampedStart);
         if (!isOngoing) {
           resolvedCountInWindow++;
           resolvedTotalDurationMs += durationMs;
@@ -316,6 +337,16 @@ adminMonitorRoutes.get("/api/admin/monitors/:id/metrics", async (c) => {
       duration_ms: durationMs,
       reason: inc.reason,
     };
+  });
+
+  const downtimeMs = computeDowntimeMs(downtimeIntervals, startMs, nowMs);
+  const hasData = totalChecks > 0 || windowIncidentsCount > 0 || monitor.last_checked_at !== null;
+  const uptimePct = computeUptimePct({
+    windowStartMs: startMs,
+    windowEndMs: nowMs,
+    createdAtMs: monitor.created_at,
+    downtimeMs,
+    hasData,
   });
 
   const mttrMs = resolvedCountInWindow > 0 ? Math.round(resolvedTotalDurationMs / resolvedCountInWindow) : null;

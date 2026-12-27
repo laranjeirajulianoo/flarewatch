@@ -85,7 +85,10 @@ export function renderStatusPage(
     };
 
     function renderSparkline(history) {
-      const pts = (history || []).map((h) => h.latency_ms).filter((v) => typeof v === 'number' && Number.isFinite(v));
+      const pts = (history || [])
+        .filter((h) => h.status === 'up')
+        .map((h) => h.latency_ms)
+        .filter((v) => typeof v === 'number' && Number.isFinite(v));
       if (pts.length < 2) return '';
       const w = 360, h = 40, pad = 4;
       const min = Math.min(...pts), max = Math.max(...pts), span = Math.max(1, max - min);
@@ -109,25 +112,33 @@ export function renderStatusPage(
       if (el) el.classList.toggle('open', openIds.has(id));
     };
 
+    const fmtDateTimeTz = (ts) => new Date(ts).toLocaleString(undefined, {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZoneName: 'short'
+    });
+
     async function load() {
       const res = await fetch('/api/status');
       const data = await res.json();
-      const s = data.summary || { total: 0, up: 0, down: 0, avg_uptime_pct: null, avg_latency_ms: null, nearest_ssl_days: null };
+      const s = data.summary || { total: 0, up: 0, down: 0, avg_uptime_pct: null, avg_latency_ms: null, nearest_ssl_days: null, ssl_warnings: 0 };
       const overall = data.overall || 'pending';
+      const hasSslWarn = overall === 'up' && (s.ssl_warnings || 0) > 0;
+      const dotCls = hasSslWarn ? 'warn' : overall;
       const labels = {
-        up: 'All systems operational',
+        up: hasSslWarn ? 'All systems operational · SSL attention needed' : 'All systems operational',
         down: s.down === 1 ? '1 service experiencing an outage' : s.down + ' services experiencing an outage',
         pending: 'Waiting for first check'
       };
 
       document.getElementById('verdict').innerHTML =
         '<div class="verdict-top">' +
-          '<h1 class="verdict-title"><span class="dot ' + esc(overall) + '"></span><span>' + esc(labels[overall]) + '</span></h1>' +
-          '<span class="num" style="font-size:12px;color:var(--text-muted)">Updated ' + new Date(data.generatedAt).toLocaleTimeString() + '</span>' +
+          '<h1 class="verdict-title"><span class="dot ' + esc(dotCls) + '"></span><span>' + esc(labels[overall]) + '</span></h1>' +
+          '<span class="num" style="font-size:12px;color:var(--text-muted)">Updated ' + esc(fmtDateTimeTz(data.generatedAt)) + '</span>' +
         '</div>' +
         '<div class="verdict-meta num">' +
           '<span>Online <strong>' + s.up + '/' + s.total + '</strong></span>' +
-          '<span>Uptime <strong>' + (s.avg_uptime_pct != null ? s.avg_uptime_pct + '%' : '—') + '</strong></span>' +
+          '<span>24h Uptime <strong>' + (s.avg_uptime_pct != null ? s.avg_uptime_pct + '%' : '—') + '</strong></span>' +
           '<span>Avg latency <strong>' + (s.avg_latency_ms != null ? s.avg_latency_ms + 'ms' : '—') + '</strong></span>' +
           (s.nearest_ssl_days != null ? '<span>SSL <strong style="color:' + (s.nearest_ssl_days <= 14 ? 'var(--warn)' : 'var(--text)') + '">' + s.nearest_ssl_days + 'd</strong></span>' : '') +
         '</div>';
@@ -142,7 +153,7 @@ export function renderStatusPage(
           const pad = Math.max(0, 45 - hist.length);
           for (let i = 0; i < pad; i++) bars.push('<div class="bar"></div>');
           for (const h of hist.slice(-45)) {
-            const tip = h.status.toUpperCase() + (h.latency_ms != null ? ' • ' + h.latency_ms + 'ms' : '') + ' • ' + new Date(h.checked_at).toLocaleString();
+            const tip = h.status.toUpperCase() + (h.latency_ms != null ? ' • ' + h.latency_ms + 'ms' : '') + ' • ' + fmtDateTimeTz(h.checked_at);
             bars.push('<div class="bar ' + esc(h.status) + '" title="' + esc(tip) + '"></div>');
           }
           const sslWarn = m.ssl_days_left != null && m.ssl_days_left <= 14
@@ -172,11 +183,14 @@ export function renderStatusPage(
               '<div class="svc-top">' +
                 '<span class="svc-name"><span class="dot ' + esc(m.status) + '"></span><span>' + esc(m.name) + '</span>' + typeIc + sslWarn + '</span>' +
                 '<span class="svc-right num">' +
-                  '<span>' + (m.uptime_pct != null ? m.uptime_pct + '%' : '—') + '</span>' +
+                  '<span title="24h time-based uptime">' + (m.uptime_pct != null ? m.uptime_pct + '%' : '—') + '</span>' +
                   '<span class="svc-chevron">▸</span>' +
                 '</span>' +
               '</div>' +
               '<div class="bars">' + bars.join('') + '</div>' +
+              '<div class="bars-axis" style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:4px">' +
+                '<span>Oldest</span><span>Last ' + Math.min(45, hist.length || 45) + ' logged checks</span><span>Now</span>' +
+              '</div>' +
             '</button>' +
             '<div class="svc-detail">' +
               detailContent +

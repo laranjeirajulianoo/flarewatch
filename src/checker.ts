@@ -523,10 +523,10 @@ async function verifyDownWithPeer(
       },
       body: JSON.stringify({
         url: monitor.url,
-        method: monitor.method || "GET",
+        method: monitor.method?.toUpperCase() === "HEAD" ? "HEAD" : "GET",
         expected_status: monitor.expected_status || 200,
         expected_body: monitor.expected_body ?? null,
-        timeout_ms: monitor.timeout_ms || 8000,
+        timeout_ms: Math.min(monitor.timeout_ms || 5000, 10000),
       }),
       signal: controller.signal,
     });

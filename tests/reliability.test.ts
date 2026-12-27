@@ -940,28 +940,29 @@ describe("peer federation (watchdog + quorum down-verification)", () => {
     }
   });
 
-  it("exposes POST /api/peer/probe only when PEER_VERIFY_TOKEN is configured and enforces auth + SSRF", async () => {
+  it("exposes POST /api/peer/probe only when PEER_VERIFY_TOKEN is configured and enforces auth, SSRF, GET/HEAD, allowlist, and rate limit", async () => {
     const h = setup();
     try {
+      await seed(h.env);
       // 404 when unconfigured
       const offRes = await app.fetch(
         new Request("http://localhost/api/peer/probe", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ url: "https://example.com" }),
+          body: JSON.stringify({ url: MONITOR_URL }),
         }),
         h.env,
       );
       expect(offRes.status).toBe(404);
 
-      const peerEnv: Env = { ...h.env, PEER_VERIFY_TOKEN: "shared-peer-secret" };
+      const peerEnv: Env = { ...h.env, PEER_VERIFY_TOKEN: "shared-peer-secret-1" };
 
       // 401 wrong token
       const unauthRes = await app.fetch(
         new Request("http://localhost/api/peer/probe", {
           method: "POST",
           headers: { authorization: "Bearer wrong", "content-type": "application/json" },
-          body: JSON.stringify({ url: "https://example.com" }),
+          body: JSON.stringify({ url: MONITOR_URL }),
         }),
         peerEnv,
       );
@@ -971,28 +972,81 @@ describe("peer federation (watchdog + quorum down-verification)", () => {
       const ssrfRes = await app.fetch(
         new Request("http://localhost/api/peer/probe", {
           method: "POST",
-          headers: { authorization: "Bearer shared-peer-secret", "content-type": "application/json" },
+          headers: { authorization: "Bearer shared-peer-secret-1", "content-type": "application/json" },
           body: JSON.stringify({ url: "http://127.0.0.1:8080/internal" }),
         }),
         peerEnv,
       );
       expect(ssrfRes.status).toBe(400);
 
-      // 200 valid probe
+      // 400 disallowed HTTP method (POST/DELETE blocked)
+      const badMethodRes = await app.fetch(
+        new Request("http://localhost/api/peer/probe", {
+          method: "POST",
+          headers: { authorization: "Bearer shared-peer-secret-1", "content-type": "application/json" },
+          body: JSON.stringify({ url: MONITOR_URL, method: "DELETE" }),
+        }),
+        peerEnv,
+      );
+      expect(badMethodRes.status).toBe(400);
+
+      // 403 target not registered on peer and not in PEER_ALLOWLIST_HOSTS
+      const blockedRes = await app.fetch(
+        new Request("http://localhost/api/peer/probe", {
+          method: "POST",
+          headers: { authorization: "Bearer shared-peer-secret-1", "content-type": "application/json" },
+          body: JSON.stringify({ url: "https://unregistered.example.org/test" }),
+        }),
+        peerEnv,
+      );
+      expect(blockedRes.status).toBe(403);
+
+      // 200 valid probe for registered monitor URL and for PEER_ALLOWLIST_HOSTS wildcard
       const origFetch = globalThis.fetch;
       globalThis.fetch = async () => new Response("ok", { status: 200 });
       try {
         const okRes = await app.fetch(
           new Request("http://localhost/api/peer/probe", {
             method: "POST",
-            headers: { authorization: "Bearer shared-peer-secret", "content-type": "application/json" },
-            body: JSON.stringify({ url: "https://example.com", expected_status: 200 }),
+            headers: { authorization: "Bearer shared-peer-secret-1", "content-type": "application/json" },
+            body: JSON.stringify({ url: MONITOR_URL, method: "HEAD", expected_status: 200 }),
           }),
           peerEnv,
         );
         expect(okRes.status).toBe(200);
         const data = (await okRes.json()) as { ok: boolean; status: string; statusCode: number };
         expect(data).toMatchObject({ ok: true, status: "up", statusCode: 200 });
+
+        const allowlistEnv: Env = { ...peerEnv, PEER_ALLOWLIST_HOSTS: "*.partner.example" };
+        const allowRes = await app.fetch(
+          new Request("http://localhost/api/peer/probe", {
+            method: "POST",
+            headers: { authorization: "Bearer shared-peer-secret-1", "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://api.partner.example/health" }),
+          }),
+          allowlistEnv,
+        );
+        expect(allowRes.status).toBe(200);
+
+        // Rate limit enforced after 60 requests within 60s for a token+IP key
+        const rlEnv: Env = { ...h.env, PEER_VERIFY_TOKEN: "rl-peer-token-99" };
+        let lastStatus = 200;
+        for (let i = 0; i < 61; i++) {
+          const r = await app.fetch(
+            new Request("http://localhost/api/peer/probe", {
+              method: "POST",
+              headers: {
+                authorization: "Bearer rl-peer-token-99",
+                "cf-connecting-ip": "203.0.113.55",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ url: MONITOR_URL }),
+            }),
+            rlEnv,
+          );
+          lastStatus = r.status;
+        }
+        expect(lastStatus).toBe(429);
       } finally {
         globalThis.fetch = origFetch;
       }
@@ -1077,6 +1131,141 @@ describe("compact check-log mode (D1 Free Tier write optimization)", () => {
         ["up", 190_000],
         ["up", 310_000],
       ]);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("keeps time-based uptime_pct accurate under log compaction (10m outage in 24h stays ~99.31%, not distorted by row ratios)", async () => {
+    const h = setup();
+    try {
+      const now = Date.now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      await h.env.DB.prepare(
+        `INSERT INTO monitors (id, name, type, url, method, expected_status, timeout_ms, interval_sec, grace_sec,
+           failure_threshold, check_ssl, is_public, is_paused, status, last_checked_at, created_at, updated_at)
+         VALUES ('m-comp', 'Compacted API', 'http', ?, 'GET', 200, 8000, 60, 60, 1, 0, 1, 0, 'up', ?, ?, ?)`,
+      )
+        .bind(MONITOR_URL, now, now - 3 * dayMs, now)
+        .run();
+
+      // Simulate 48 compacted UP logs (every 30m) + 10 uncompacted DOWN logs (1/min during a 10m incident)
+      for (let i = 0; i < 48; i++) {
+        await h.env.DB.prepare(
+          "INSERT INTO check_logs (monitor_id, status, status_code, latency_ms, checked_at) VALUES ('m-comp', 'up', 200, 100, ?)",
+        )
+          .bind(now - dayMs + i * 30 * MIN)
+          .run();
+      }
+      const incStart = now - 2 * 60 * MIN;
+      for (let i = 0; i < 10; i++) {
+        await h.env.DB.prepare(
+          "INSERT INTO check_logs (monitor_id, status, status_code, latency_ms, checked_at) VALUES ('m-comp', 'down', 503, 8000, ?)",
+        )
+          .bind(incStart + i * MIN)
+          .run();
+      }
+      await h.env.DB.prepare(
+        "INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason) VALUES ('m-comp', 'downtime', ?, ?, 'HTTP 503')",
+      )
+        .bind(incStart, incStart + 10 * MIN)
+        .run();
+
+      const auth = { authorization: `Bearer ${h.env.ADMIN_TOKEN}` };
+      const metRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors/m-comp/metrics?window=24h", { headers: auth }),
+        h.env,
+      );
+      expect(metRes.status).toBe(200);
+      const met = (await metRes.json()) as {
+        summary: { uptime_pct: number; downtime_ms: number };
+        latency: { avg_ms: number; p95_ms: number };
+      };
+      // 10m / 1440m = 0.694% downtime -> 99.31% uptime (whereas naive 48/58 would have been 82.76%)
+      expect(met.summary.downtime_ms).toBe(10 * MIN);
+      expect(met.summary.uptime_pct).toBe(99.31);
+      // 8000ms timeout latencies from down checks must NOT pollute latency stats
+      expect(met.latency.avg_ms).toBe(100);
+      expect(met.latency.p95_ms).toBe(100);
+
+      // Public /api/status must report the exact same 99.31%
+      const pubRes = await app.fetch(new Request("http://localhost/api/status"), h.env);
+      expect(pubRes.status).toBe(200);
+      const pub = (await pubRes.json()) as { monitors: Array<{ id: string; uptime_pct: number; avg_latency_ms: number }> };
+      const mPub = pub.monitors.find((m) => m.id === "m-comp");
+      expect(mPub?.uptime_pct).toBe(99.31);
+      expect(mPub?.avg_latency_ms).toBe(100);
+    } finally {
+      h.close();
+    }
+  });
+});
+
+describe("edge security headers, health endpoint, ping hardening, and import body cap", () => {
+  it("sets global security headers on HTML and JSON responses and exposes GET /health", async () => {
+    const h = setup();
+    try {
+      const homeRes = await app.fetch(new Request("http://localhost/"), h.env);
+      expect(homeRes.status).toBe(200);
+      expect(homeRes.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(homeRes.headers.get("x-frame-options")).toBe("DENY");
+      expect(homeRes.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      expect(homeRes.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+
+      const healthRes = await app.fetch(new Request("http://localhost/health"), h.env);
+      expect(healthRes.status).toBe(200);
+      expect(healthRes.headers.get("cache-control")).toBe("no-store");
+      const body = (await healthRes.json()) as { ok: boolean; status: string };
+      expect(body).toMatchObject({ ok: true, status: "healthy" });
+    } finally {
+      h.close();
+    }
+  });
+
+  it("restricts heartbeat pings to GET/POST/HEAD and supports header tokens at /api/ping", async () => {
+    const h = setup();
+    try {
+      await h.env.DB.prepare(
+        `INSERT INTO monitors (id, name, type, ping_token, interval_sec, grace_sec, is_public, is_paused, status, created_at, updated_at)
+         VALUES ('hb1', 'Nightly Backup', 'heartbeat', 'hb-secret-tok', 3600, 300, 0, 0, 'pending', ?, ?)`,
+      )
+        .bind(T0, T0)
+        .run();
+
+      // Rejects DELETE with 405
+      const delRes = await app.fetch(new Request("http://localhost/api/ping/hb-secret-tok", { method: "DELETE" }), h.env);
+      expect(delRes.status).toBe(405);
+
+      // Accepts POST with X-Ping-Token header (avoids token in URL/proxy logs)
+      const hdrRes = await app.fetch(
+        new Request("http://localhost/api/ping", {
+          method: "POST",
+          headers: { "x-ping-token": "hb-secret-tok" },
+        }),
+        h.env,
+      );
+      expect(hdrRes.status).toBe(200);
+      expect(hdrRes.headers.get("cache-control")).toBe("no-store");
+      expect(hdrRes.headers.get("x-robots-tag")).toBe("noindex");
+    } finally {
+      h.close();
+    }
+  });
+
+  it("rejects oversized config import payloads (> 1 MB) with 413", async () => {
+    const h = setup();
+    try {
+      const auth = { authorization: `Bearer ${h.env.ADMIN_TOKEN}` };
+      const huge = "x".repeat(1024 * 1024 + 64);
+      const res = await app.fetch(
+        new Request("http://localhost/api/admin/config/import", {
+          method: "POST",
+          headers: { ...auth, "content-type": "application/json" },
+          body: huge,
+        }),
+        h.env,
+      );
+      expect(res.status).toBe(413);
     } finally {
       h.close();
     }

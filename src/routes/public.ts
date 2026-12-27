@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import {
   clearStatusInflight,
@@ -10,6 +10,7 @@ import {
 } from "../cache.js";
 import { performHttpCheck, recordHeartbeatPing } from "../checker.js";
 import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "../login-limit.js";
+import { computeDowntimeMs, computeUptimePct } from "../metrics.js";
 import { COOKIE_NAME, isAdminAuthorized } from "../middleware/auth.js";
 import {
   escapeHtml,
@@ -139,7 +140,9 @@ publicRoutes.get("/api/status", async (c) => {
   let pending = getStatusInflight(c.env.DB);
   if (!pending) {
     pending = (async () => {
-      const [monitorsRes, logsRes, incidentsRes] = await Promise.all([
+      const since24h = now - DAY_MS;
+      const sslWarnDays = Math.max(Number(c.env.SSL_WARN_DAYS || "14"), 1);
+      const [monitorsRes, logsRes, incidentsRes, downtime24hRes] = await Promise.all([
         c.env.DB.prepare(
           "SELECT * FROM monitors WHERE is_public = 1 AND is_paused = 0 ORDER BY created_at ASC",
         ).all<MonitorRow>(),
@@ -168,6 +171,15 @@ publicRoutes.get("/api/status", async (c) => {
           reason: string | null;
           monitor_name: string;
         }>(),
+        c.env.DB.prepare(
+          `SELECT i.monitor_id, i.started_at, i.resolved_at
+           FROM incidents i
+           JOIN monitors m ON m.id = i.monitor_id
+           WHERE m.is_public = 1 AND m.is_paused = 0 AND i.kind = 'downtime'
+             AND (i.resolved_at IS NULL OR i.resolved_at >= ?)`,
+        )
+          .bind(since24h)
+          .all<{ monitor_id: string; started_at: number; resolved_at: number | null }>(),
       ]);
 
       const sanitizePublicReason = (kind: string, raw: string | null | undefined): string => {
@@ -191,11 +203,30 @@ publicRoutes.get("/api/status", async (c) => {
         arr.push({ status: row.status, latency_ms: row.latency_ms, checked_at: row.checked_at });
       }
 
+      const downtimeByMonitor = new Map<string, Array<{ started_at: number; resolved_at: number | null }>>();
+      for (const inc of downtime24hRes.results) {
+        let arr = downtimeByMonitor.get(inc.monitor_id);
+        if (!arr) {
+          arr = [];
+          downtimeByMonitor.set(inc.monitor_id, arr);
+        }
+        arr.push({ started_at: inc.started_at, resolved_at: inc.resolved_at });
+      }
+
       const enriched = monitorsRes.results.map((m) => {
         const history = logsByMonitor.get(m.id) || [];
-        const upCount = history.filter((l) => l.status === "up").length;
-        const uptime_pct = history.length ? Number(((upCount / history.length) * 100).toFixed(2)) : null;
+        const incs = downtimeByMonitor.get(m.id) || [];
+        const downtimeMs = computeDowntimeMs(incs, since24h, now);
+        const hasData = history.length > 0 || incs.length > 0 || m.last_checked_at !== null;
+        const uptime_pct = computeUptimePct({
+          windowStartMs: since24h,
+          windowEndMs: now,
+          createdAtMs: m.created_at,
+          downtimeMs,
+          hasData,
+        });
         const latencies = history
+          .filter((l) => l.status === "up")
           .map((l) => l.latency_ms)
           .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
           .sort((a, b) => a - b);
@@ -245,6 +276,7 @@ publicRoutes.get("/api/status", async (c) => {
         : null;
       const sslDays = enriched.map((m) => m.ssl_days_left).filter((v): v is number => v !== null);
       const nearestSslDays = sslDays.length ? Math.min(...sslDays) : null;
+      const sslWarnings = sslDays.filter((d) => d <= sslWarnDays).length;
 
       const summary = {
         total: enriched.length,
@@ -253,6 +285,7 @@ publicRoutes.get("/api/status", async (c) => {
         avg_uptime_pct: avgUptimePct,
         avg_latency_ms: overallAvgLatencyMs,
         nearest_ssl_days: nearestSslDays,
+        ssl_warnings: sslWarnings,
       };
 
       const publicIncidents = incidentsRes.results.map((inc) => ({
@@ -285,12 +318,41 @@ publicRoutes.get("/api/status", async (c) => {
   });
 });
 
-publicRoutes.all("/api/ping/:token", async (c) => {
-  const token = c.req.param("token");
-  const mon = await recordHeartbeatPing(c.env, token);
+const ALLOWED_PING_METHODS = new Set(["GET", "POST", "HEAD"]);
+
+async function handleHeartbeatPing(c: Context<{ Bindings: Env }>, token: string) {
+  if (!ALLOWED_PING_METHODS.has(c.req.method.toUpperCase())) {
+    c.header("Allow", "GET, POST, HEAD");
+    return c.json({ ok: false, error: "Method not allowed" }, 405);
+  }
+  c.header("Cache-Control", "no-store");
+  c.header("X-Robots-Tag", "noindex");
+  const trimmed = token.trim();
+  if (!trimmed) return c.json({ ok: false, error: "Missing ping token" }, 401);
+  const mon = await recordHeartbeatPing(c.env, trimmed);
   if (!mon) return c.json({ ok: false, error: "Unknown ping token" }, 404);
   if (mon.status !== "up") invalidateStatusCache(c.env.DB);
   return c.json({ ok: true, monitor: mon.name, status: "up" });
+}
+
+publicRoutes.all("/api/ping/:token", (c) => handleHeartbeatPing(c, c.req.param("token")));
+
+publicRoutes.all("/api/ping", (c) => {
+  const authHeader = c.req.header("authorization") || "";
+  const bearer = /^Bearer\s+(.+)$/i.exec(authHeader.trim())?.[1];
+  const headerToken = c.req.header("x-ping-token") || bearer || "";
+  return handleHeartbeatPing(c, headerToken);
+});
+
+publicRoutes.get("/health", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const now = Date.now();
+  try {
+    await c.env.DB.prepare("SELECT 1 AS ok").first<{ ok: number }>();
+    return c.json({ ok: true, status: "healthy", timestamp: now });
+  } catch {
+    return c.json({ ok: false, status: "unhealthy", timestamp: now, error: "Database unavailable" }, 503);
+  }
 });
 
 publicRoutes.post("/api/admin/login", async (c) => {
@@ -364,10 +426,10 @@ publicRoutes.get("/badge/:id", async (c) => {
   const rawId = c.req.param("id");
   const id = rawId.endsWith(".svg") ? rawId.slice(0, -4) : rawId;
   const monitor = await c.env.DB.prepare(
-    "SELECT id, name, status FROM monitors WHERE id = ? AND is_public = 1 AND is_paused = 0",
+    "SELECT id, name, status, created_at, last_checked_at FROM monitors WHERE id = ? AND is_public = 1 AND is_paused = 0",
   )
     .bind(id)
-    .first<Pick<MonitorRow, "id" | "name" | "status">>();
+    .first<Pick<MonitorRow, "id" | "name" | "status" | "created_at" | "last_checked_at">>();
 
   if (!monitor) {
     return new Response(renderBadgeSvg("status", "unavailable", "#6e685d"), {
@@ -379,14 +441,30 @@ publicRoutes.get("/badge/:id", async (c) => {
     });
   }
 
-  const logs = await c.env.DB.prepare(
-    "SELECT status FROM check_logs WHERE monitor_id = ? ORDER BY checked_at DESC LIMIT 45",
-  )
-    .bind(monitor.id)
-    .all<{ status: "up" | "down" }>();
-  const total = logs.results.length;
-  const upCount = logs.results.filter((l) => l.status === "up").length;
-  const uptimeSuffix = total > 0 ? ` ${((upCount / total) * 100).toFixed(total >= 20 ? 1 : 0)}%` : "";
+  const now = Date.now();
+  const since24h = now - DAY_MS;
+  const [incRes, logExists] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT started_at, resolved_at
+       FROM incidents
+       WHERE monitor_id = ? AND kind = 'downtime' AND (resolved_at IS NULL OR resolved_at >= ?)`,
+    )
+      .bind(monitor.id, since24h)
+      .all<{ started_at: number; resolved_at: number | null }>(),
+    c.env.DB.prepare("SELECT 1 AS ok FROM check_logs WHERE monitor_id = ? LIMIT 1")
+      .bind(monitor.id)
+      .first<{ ok: number }>(),
+  ]);
+  const downtimeMs = computeDowntimeMs(incRes.results, since24h, now);
+  const hasData = Boolean(logExists) || incRes.results.length > 0 || monitor.last_checked_at !== null;
+  const uptimePct = computeUptimePct({
+    windowStartMs: since24h,
+    windowEndMs: now,
+    createdAtMs: monitor.created_at,
+    downtimeMs,
+    hasData,
+  });
+  const uptimeSuffix = uptimePct != null ? ` ${uptimePct.toFixed(uptimePct === 100 ? 0 : 1)}%` : "";
 
   const color = monitor.status === "up" ? "#15803d" : monitor.status === "down" ? "#c82829" : "#6e685d";
   const text =
@@ -405,6 +483,59 @@ publicRoutes.get("/badge/:id", async (c) => {
   });
 });
 
+const PEER_PROBE_WINDOW_MS = 60_000;
+const PEER_PROBE_MAX_REQUESTS = 60;
+const peerProbeHits = new Map<string, number[]>();
+
+function checkPeerProbeRateLimit(key: string, now: number): { allowed: true } | { allowed: false; retryAfterSec: number } {
+  const cutoff = now - PEER_PROBE_WINDOW_MS;
+  const list = (peerProbeHits.get(key) || []).filter((ts) => ts > cutoff);
+  if (list.length >= PEER_PROBE_MAX_REQUESTS) {
+    peerProbeHits.set(key, list);
+    const oldest = list[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + PEER_PROBE_WINDOW_MS - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  list.push(now);
+  peerProbeHits.set(key, list);
+  if (peerProbeHits.size > 256) {
+    for (const [k, v] of peerProbeHits) {
+      if (v.every((ts) => ts <= cutoff)) peerProbeHits.delete(k);
+    }
+  }
+  return { allowed: true };
+}
+
+function isHostInAllowlist(hostname: string, allowlistEnv: string | undefined): boolean {
+  if (!allowlistEnv?.trim()) return false;
+  const target = hostname.toLowerCase();
+  const entries = allowlistEnv
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  for (const entry of entries) {
+    if (entry.startsWith("*.")) {
+      const suffix = entry.slice(1); // ".example.com"
+      if (target.endsWith(suffix) && target.length > suffix.length) return true;
+    } else if (target === entry) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function isPeerTargetAllowed(env: Env, targetUrl: URL): Promise<boolean> {
+  if (isHostInAllowlist(targetUrl.hostname, env.PEER_ALLOWLIST_HOSTS)) return true;
+  const normalized = targetUrl.toString();
+  const withoutTrailingSlash = normalized.endsWith("/") ? normalized.slice(0, -1) : `${normalized}/`;
+  const row = await env.DB.prepare(
+    "SELECT id FROM monitors WHERE type = 'http' AND (url = ? OR url = ?) LIMIT 1",
+  )
+    .bind(normalized, withoutTrailingSlash)
+    .first<{ id: string }>();
+  return Boolean(row);
+}
+
 publicRoutes.post("/api/peer/probe", async (c) => {
   const expectedToken = c.env.PEER_VERIFY_TOKEN?.trim();
   if (!expectedToken) {
@@ -417,27 +548,42 @@ publicRoutes.post("/api/peer/probe", async (c) => {
     return c.json({ error: "Unauthorized" }, 401);
   }
 
+  const now = Date.now();
+  const rateKey = `${expectedToken.slice(0, 8)}:${getClientIpKey((name) => c.req.header(name))}`;
+  const rate = checkPeerProbeRateLimit(rateKey, now);
+  if (!rate.allowed) {
+    c.header("Retry-After", String(rate.retryAfterSec));
+    return c.json({ error: "Too many peer probe requests" }, 429);
+  }
+
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   if (!body) return c.json({ error: "Invalid JSON body" }, 400);
 
   const urlCheck = validateExternalUrl(String(body.url ?? ""));
   if (!urlCheck.ok) return c.json({ error: urlCheck.error }, 400);
 
+  const rawMethod = String(body.method ?? "GET").trim().toUpperCase();
+  if (rawMethod !== "GET" && rawMethod !== "HEAD") {
+    return c.json({ error: "Peer probe only supports GET and HEAD methods" }, 400);
+  }
+
+  const allowedTarget = await isPeerTargetAllowed(c.env, urlCheck.url);
+  if (!allowedTarget) {
+    return c.json({ error: "Target URL is not in this peer's allowlist" }, 403);
+  }
+
   const bodyCheck = validateExpectedBody(body.expected_body);
   if (!bodyCheck.ok) return c.json({ error: bodyCheck.error }, 400);
 
-  const rawMethod = String(body.method ?? "GET").trim().toUpperCase();
-  const method = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(rawMethod) ? rawMethod : "GET";
   const expectedStatus = Math.min(Math.max(Number(body.expected_status ?? 200), 100), 599);
-  const timeoutMs = Math.min(Math.max(Number(body.timeout_ms ?? 8000), 1000), 25000);
-  const now = Date.now();
+  const timeoutMs = Math.min(Math.max(Number(body.timeout_ms ?? 5000), 1000), 10000);
 
   const synthetic: MonitorRow = {
     id: "peer-probe",
     name: "Peer Probe",
     type: "http",
     url: urlCheck.url.toString(),
-    method,
+    method: rawMethod,
     expected_status: expectedStatus,
     expected_body: bodyCheck.value,
     request_headers: null,

@@ -297,9 +297,53 @@ adminSettingsRoutes.get("/api/admin/config/export", async (c) => {
   return c.json(payload);
 });
 
+const MAX_IMPORT_BYTES = 1024 * 1024; // 1 MB
+
+async function readTextWithLimit(
+  req: Request,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const clHeader = req.headers.get("content-length");
+  if (clHeader) {
+    const parsed = Number(clHeader);
+    if (Number.isFinite(parsed) && parsed > maxBytes) {
+      return { ok: false, error: `Import payload exceeds maximum size of ${Math.round(maxBytes / 1024)} KB.` };
+    }
+  }
+  if (!req.body) return { ok: true, text: "" };
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, error: `Import payload exceeds maximum size of ${Math.round(maxBytes / 1024)} KB.` };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
+}
+
 adminSettingsRoutes.post("/api/admin/config/import", async (c) => {
-  const rawBody = await c.req.text();
-  const normalized = normalizeImportPayload(rawBody, c.req.query("format"));
+  const bodyRead = await readTextWithLimit(c.req.raw, MAX_IMPORT_BYTES);
+  if (!bodyRead.ok) {
+    return c.json({ error: bodyRead.error }, 413);
+  }
+  const normalized = normalizeImportPayload(bodyRead.text, c.req.query("format"));
   if (!normalized.ok) {
     return c.json({ error: normalized.error }, 400);
   }

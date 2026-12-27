@@ -244,11 +244,12 @@ export function renderAdminMonitorsScript(): string {
         );
       } else {
         const upTxt = sum.uptime_pct != null ? sum.uptime_pct.toFixed(2) + '%' : 'No data';
-        const upBadgeCls = sum.uptime_pct == null ? 'muted' : (isDown || sum.uptime_pct < 99 ? 'down' : 'up');
-        const upBadgeTxt = sum.uptime_pct == null ? 'NEW' : (isDown ? 'DEGRADED' : 'SLA OK');
+        const isBelowSla = sum.uptime_pct != null && sum.uptime_pct < 99;
+        const upBadgeCls = sum.uptime_pct == null ? 'muted' : (isDown || isBelowSla ? 'down' : 'up');
+        const upBadgeTxt = sum.uptime_pct == null ? 'NEW' : (isDown ? 'DOWN' : (isBelowSla ? 'BELOW SLA' : 'SLA OK'));
         const downMeta = sum.downtime_ms > 0
-          ? fmtDurationMs(sum.downtime_ms) + ' downtime · ' + sum.total_checks.toLocaleString() + ' checks'
-          : (sum.down_checks > 0 ? sum.down_checks + ' failed · ' : '0s downtime · ') + sum.total_checks.toLocaleString() + ' checks';
+          ? fmtDurationMs(sum.downtime_ms) + ' downtime · ' + sum.total_checks.toLocaleString() + ' logged checks'
+          : (sum.down_checks > 0 ? sum.down_checks + ' failed · ' : '0s downtime · ') + sum.total_checks.toLocaleString() + ' logged checks';
         kpiCards.push(
           '<div class="kpi-card' + (isDown ? ' down' : '') + '">' +
             '<div class="kpi-top"><span class="kpi-label">UPTIME · ' + esc(win.key.toUpperCase()) + '</span><span class="pill ' + upBadgeCls + ' mono">' + upBadgeTxt + '</span></div>' +
