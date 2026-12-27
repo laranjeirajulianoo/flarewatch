@@ -831,6 +831,7 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
     };
 
     window.loadAlerts = async () => {
+      loadDeliveries();
       const res = await fetch('/api/admin/alerts');
       const { channels } = await res.json();
       const list = channels || [];
@@ -852,6 +853,44 @@ export function renderAdminScript(icons: AdminScriptIcons, builtInThemeMeta: Bui
           '</div></td>' +
         '</tr>';
       }).join('');
+    };
+
+    window.loadDeliveries = async () => {
+      const tbody = document.getElementById('deliveriesBody');
+      const res = await fetch('/api/admin/alert-deliveries');
+      if (!res.ok) { tbody.innerHTML = '<tr><td colspan="4" style="color:var(--text-muted)">Delivery log unavailable.</td></tr>'; return; }
+      const { deliveries, summary, max_attempts } = await res.json();
+      const s = summary || {};
+      document.getElementById('deliverySummary').textContent =
+        (s.sent || 0) + ' sent · ' + (s.pending || 0) + ' retrying · ' + (s.failed || 0) + ' failed';
+      const list = deliveries || [];
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="4" style="color:var(--text-muted);padding:20px 16px">No alerts delivered yet.</td></tr>';
+        return;
+      }
+      const pillFor = { sent: 'up', pending: 'warn', failed: 'down', superseded: 'muted' };
+      tbody.innerHTML = list.map((d) => {
+        const label = d.status === 'pending'
+          ? 'Retrying · attempt ' + d.attempts + '/' + max_attempts + ' · next ' + fmtRelTime(d.next_attempt_at)
+          : d.status === 'sent' ? 'Delivered ' + fmtRelTime(d.delivered_at || d.updated_at)
+          : d.status === 'failed' ? 'Failed after ' + d.attempts + ' attempt(s)'
+          : 'Superseded by recovery';
+        return '<tr>' +
+          '<td><strong>' + esc(String(d.event).replace('_', ' ').toUpperCase()) + '</strong><span class="target-sub">' + esc(d.monitor_name || 'Deleted monitor') + ' · ' + esc(fmtRelTime(d.created_at)) + '</span></td>' +
+          '<td>' + esc(d.channel_name) + '</td>' +
+          '<td><span class="pill ' + (pillFor[d.status] || 'muted') + '">' + esc(label) + '</span>' +
+            (d.last_error && d.status !== 'sent' ? '<span class="target-sub mono">' + esc(d.last_error) + '</span>' : '') + '</td>' +
+          '<td style="text-align:right">' + (d.status === 'failed'
+            ? '<button class="btn" type="button" onclick="retryDelivery(' + Number(d.id) + ')">Retry</button>'
+            : '') + '</td>' +
+        '</tr>';
+      }).join('');
+    };
+    window.retryDelivery = async (id) => {
+      const res = await fetch('/api/admin/alert-deliveries/' + id + '/retry', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      toast(res.ok ? (d.sent ? 'Alert delivered' : 'Retry queued — provider still failing') : (d.error || 'Retry failed'));
+      loadDeliveries();
     };
 
     window.testChannel = async (id) => {

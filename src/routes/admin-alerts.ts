@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { MAX_DELIVERY_ATTEMPTS, processAlertQueue } from "../alert-queue.js";
 import { type AlertChannelRow, type AlertChannelType, dispatchAlert, sendToChannel } from "../alerts.js";
 import { generateToken, validateExternalUrl } from "../security.js";
 import type { Env } from "../types.js";
@@ -94,4 +95,48 @@ adminAlertRoutes.post("/api/admin/test-alert", async (c) => {
     timestampMs: Date.now(),
   });
   return c.json({ ok: true, ...res });
+});
+
+adminAlertRoutes.get("/api/admin/alert-deliveries", async (c) => {
+  const status = (c.req.query("status") || "all").toLowerCase();
+  const allowed = new Set(["pending", "sent", "failed", "superseded"]);
+  const where = allowed.has(status) ? "WHERE d.status = ?" : "";
+  const params = allowed.has(status) ? [status] : [];
+  const [rows, counts] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT d.id, d.channel_ref, d.monitor_id, d.event, d.status, d.attempts, d.next_attempt_at,
+              d.last_error, d.created_at, d.updated_at, d.delivered_at,
+              COALESCE(ch.name, d.channel_ref) AS channel_name, m.name AS monitor_name
+       FROM alert_deliveries d
+       LEFT JOIN alert_channels ch ON ch.id = d.channel_ref
+       LEFT JOIN monitors m ON m.id = d.monitor_id
+       ${where}
+       ORDER BY d.created_at DESC, d.id DESC
+       LIMIT 50`,
+    )
+      .bind(...params)
+      .all(),
+    c.env.DB.prepare("SELECT status, COUNT(*) AS n FROM alert_deliveries GROUP BY status").all<{
+      status: string;
+      n: number;
+    }>(),
+  ]);
+  const summary: Record<string, number> = { pending: 0, sent: 0, failed: 0, superseded: 0 };
+  for (const r of counts.results) summary[r.status] = Number(r.n);
+  return c.json({ deliveries: rows.results, summary, max_attempts: MAX_DELIVERY_ATTEMPTS });
+});
+
+adminAlertRoutes.post("/api/admin/alert-deliveries/:id/retry", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: "Invalid delivery id" }, 400);
+  const now = Date.now();
+  const res = await c.env.DB.prepare(
+    `UPDATE alert_deliveries SET status = 'pending', attempts = 0, next_attempt_at = ?, updated_at = ?
+     WHERE id = ? AND status = 'failed'`,
+  )
+    .bind(now, now, id)
+    .run();
+  if (Number(res.meta?.changes ?? 0) !== 1) return c.json({ error: "Only failed deliveries can be retried" }, 409);
+  const run = await processAlertQueue(c.env, now);
+  return c.json({ ok: true, ...run });
 });

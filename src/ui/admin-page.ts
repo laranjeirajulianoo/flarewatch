@@ -250,7 +250,7 @@ export function renderAdminPage(
 
         <div id="addAlertCard" class="settings-card hidden" style="margin-bottom:16px;max-width:640px">
           <h2>New alert channel</h2>
-          <p>Add as many webhooks as you need. Alerts fire only on state transitions (UP ↔ DOWN) and SSL expiry warnings.</p>
+          <p>Add as many webhooks as you need. Alerts fire on state transitions (UP ↔ DOWN), periodic STILL DOWN reminders and SSL expiry warnings. Failed deliveries are retried automatically.</p>
           <form id="addAlertForm">
             <div class="field-row">
               <div class="field">
@@ -290,6 +290,27 @@ export function renderAdminPage(
               </tr>
             </thead>
             <tbody id="alertsBody">
+              <tr><td colspan="4" style="color:var(--text-muted)">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="page-head" style="margin-top:24px">
+          <h2 style="margin:0;font-size:15px">Delivery log</h2>
+          <span id="deliverySummary" class="target-sub" aria-live="polite"></span>
+        </div>
+        <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px">Every alert is stored per channel and retried with backoff (1m, 2m, 4m … up to 1h) until the provider accepts it.</p>
+        <div class="panel">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Alert</th>
+                <th>Channel</th>
+                <th>Status</th>
+                <th style="text-align:right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="deliveriesBody">
               <tr><td colspan="4" style="color:var(--text-muted)">Loading...</td></tr>
             </tbody>
           </table>
