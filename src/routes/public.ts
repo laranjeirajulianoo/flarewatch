@@ -8,10 +8,17 @@ import {
   setCachedStatus,
   setStatusInflight,
 } from "../cache.js";
-import { recordHeartbeatPing } from "../checker.js";
+import { performHttpCheck, recordHeartbeatPing } from "../checker.js";
 import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "../login-limit.js";
 import { COOKIE_NAME, isAdminAuthorized } from "../middleware/auth.js";
-import { escapeHtml, parseMaxLogoBytes, timingSafeEqualStr, validateExternalUrl, validateLogoDataUri } from "../security.js";
+import {
+  escapeHtml,
+  parseMaxLogoBytes,
+  timingSafeEqualStr,
+  validateExpectedBody,
+  validateExternalUrl,
+  validateLogoDataUri,
+} from "../security.js";
 import { createSession, SESSION_TTL_SEC } from "../session.js";
 import { buildThemeOverrideCss } from "../theme.js";
 import type { CheckLogRow, Env, MonitorRow } from "../types.js";
@@ -166,6 +173,7 @@ publicRoutes.get("/api/status", async (c) => {
       const sanitizePublicReason = (kind: string, raw: string | null | undefined): string => {
         if (kind === "ssl_expiring") return "SSL certificate expiring soon";
         const msg = (raw || "").toLowerCase();
+        if (msg.includes("ssl certificate") || msg.includes("ssl/tls")) return "SSL certificate error";
         if (msg.includes("timed out") || msg.includes("timeout")) return "Service unresponsive";
         if (msg.includes("heartbeat") || msg.includes("check-in") || msg.includes("missed")) {
           return "Missed scheduled check-in";
@@ -394,6 +402,71 @@ publicRoutes.get("/badge/:id", async (c) => {
       "Cache-Control": "public, max-age=60",
       "X-Content-Type-Options": "nosniff",
     },
+  });
+});
+
+publicRoutes.post("/api/peer/probe", async (c) => {
+  const expectedToken = c.env.PEER_VERIFY_TOKEN?.trim();
+  if (!expectedToken) {
+    return c.json({ error: "Not found" }, 404);
+  }
+
+  const authHeader = c.req.header("authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  if (!match || !timingSafeEqualStr(match[1].trim(), expectedToken)) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body) return c.json({ error: "Invalid JSON body" }, 400);
+
+  const urlCheck = validateExternalUrl(String(body.url ?? ""));
+  if (!urlCheck.ok) return c.json({ error: urlCheck.error }, 400);
+
+  const bodyCheck = validateExpectedBody(body.expected_body);
+  if (!bodyCheck.ok) return c.json({ error: bodyCheck.error }, 400);
+
+  const rawMethod = String(body.method ?? "GET").trim().toUpperCase();
+  const method = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(rawMethod) ? rawMethod : "GET";
+  const expectedStatus = Math.min(Math.max(Number(body.expected_status ?? 200), 100), 599);
+  const timeoutMs = Math.min(Math.max(Number(body.timeout_ms ?? 8000), 1000), 25000);
+  const now = Date.now();
+
+  const synthetic: MonitorRow = {
+    id: "peer-probe",
+    name: "Peer Probe",
+    type: "http",
+    url: urlCheck.url.toString(),
+    method,
+    expected_status: expectedStatus,
+    expected_body: bodyCheck.value,
+    request_headers: null,
+    timeout_ms: timeoutMs,
+    interval_sec: 60,
+    grace_sec: 0,
+    ping_token: null,
+    check_ssl: 0,
+    ssl_expires_at: null,
+    ssl_last_checked_at: null,
+    ssl_alerted: 0,
+    is_public: 0,
+    is_paused: 0,
+    status: "pending",
+    last_checked_at: null,
+    last_ping_at: null,
+    last_latency_ms: null,
+    last_error: null,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const res = await performHttpCheck(synthetic);
+  return c.json({
+    ok: true,
+    status: res.status,
+    statusCode: res.statusCode,
+    latencyMs: res.latencyMs,
+    error: res.error,
   });
 });
 

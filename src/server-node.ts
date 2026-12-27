@@ -34,6 +34,10 @@ const env: Env = {
   INCIDENT_RETENTION_DAYS: process.env.INCIDENT_RETENTION_DAYS,
   ALERT_REPEAT_MINUTES: process.env.ALERT_REPEAT_MINUTES,
   MIN_INTERVAL_SEC: String(Math.min(60, Math.max(10, Math.round(CRON_INTERVAL_MS / 1000)))),
+  PEER_HEARTBEAT_URL: process.env.PEER_HEARTBEAT_URL,
+  PEER_VERIFY_URL: process.env.PEER_VERIFY_URL,
+  PEER_VERIFY_TOKEN: process.env.PEER_VERIFY_TOKEN,
+  COMPACT_LOG_INTERVAL_SEC: process.env.COMPACT_LOG_INTERVAL_SEC,
   sslLookup: lookupTlsCertExpiryMs,
 };
 
