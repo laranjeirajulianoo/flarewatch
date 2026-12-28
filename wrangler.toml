@@ -2,6 +2,10 @@ name = "toudai"
 main = "src/index.ts"
 compatibility_date = "2025-04-01"
 
+[build]
+command = "node scripts/build-themes.mjs"
+watch_dir = "themes"
+
 [triggers]
 crons = ["* * * * *"]
 
