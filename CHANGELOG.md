@@ -2,6 +2,18 @@
 
 All notable changes to **Toudai** are documented in this file.
 
+## [0.2.2] — 2026-12-28
+
+Follow-up Cloudflare D1 / SQLite index cleanup and write-amplification reduction after the full query audit.
+
+### Fixed & Optimized
+
+- **Migration `0013_index_cleanup_and_partial_indexes.sql`:**
+  - Dropped redundant indexes `idx_check_logs_monitor_time` (strict prefix of `idx_check_logs_covering`, cutting `check_logs` `INSERT` writes by 1 `rows_written`/row) and `idx_monitors_ping_token` (duplicate of `sqlite_autoindex_monitors_2`).
+  - Added partial indexes `idx_monitors_silenced_until`, `idx_monitors_down_alert`, and `idx_incidents_open` to eliminate per-minute full table scans on `monitors` and speed up open-incident counts.
+  - Added `idx_login_attempts_window` to support indexed hourly retention pruning.
+- **Cron Query & Retention Hygiene (`src/application/check-cycle.ts`):** Removed `COALESCE` from `ORDER BY last_checked_at ASC` so `idx_monitors_type_paused` is used without a temp B-tree, and added hourly pruning for expired `login_attempts` rows.
+
 ## [0.2.1] — 2026-12-28
 
 Critical Cloudflare D1 `rows_read` optimization that cuts daily reads by >99% (preventing Free Tier 5M `rows_read`/day exhaustion).

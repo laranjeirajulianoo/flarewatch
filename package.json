@@ -1,6 +1,6 @@
 {
   "name": "toudai",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Zero-VPS Cloudflare Free-Tier Uptime, Heartbeat (Dead-Man's Switch) & SSL Monitor with Web Admin UI",
   "type": "module",
