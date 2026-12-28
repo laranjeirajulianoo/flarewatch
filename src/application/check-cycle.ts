@@ -13,6 +13,7 @@ import { performHttpCheck } from "../infrastructure/http-prober.js";
 import { pingPeerWatchdog, verifyDownWithPeer } from "../infrastructure/peer-client.js";
 import { lookupSslExpiryMs, SSL_RETRY_BACKOFF_MS } from "../infrastructure/ssl-inspector.js";
 import { logEvent } from "../log.js";
+import { WINDOW_SEC } from "../login-limit.js";
 import type { Env, MonitorRow } from "../types.js";
 import { flushExpiredSilences, handleStatusTransition, queueStillDownReminders } from "./incident-lifecycle.js";
 
@@ -229,7 +230,7 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   const httpRows = await env.DB.prepare(
     `SELECT * FROM monitors
      WHERE type = 'http' AND is_paused = 0
-     ORDER BY COALESCE(last_checked_at, 0) ASC
+     ORDER BY last_checked_at ASC
      LIMIT ?`,
   )
     .bind(maxChecks)
@@ -283,15 +284,17 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   const remindersQueued = await queueStillDownReminders(env, nowMs, fetchImpl);
   const queue = await processAlertQueue(env, nowMs, fetchImpl);
 
-  // 4. Prune old check_logs, resolved incidents and finished deliveries once per hour (keeps D1 well within Free Tier)
+  // 4. Prune old check_logs, resolved incidents, finished deliveries and expired login attempts once per hour
   if (Math.floor(nowMs / 60_000) % 60 === 0) {
     const cutoff = nowMs - retentionDays * DAY_MS;
     const incidentRetentionDays = Math.max(Number(env.INCIDENT_RETENTION_DAYS || "90"), 7);
     const incidentCutoff = nowMs - incidentRetentionDays * DAY_MS;
+    const loginCutoffSec = Math.floor(nowMs / 1000) - WINDOW_SEC;
     await env.DB.batch([
       env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff),
       env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
       pruneAlertDeliveriesStatement(env, nowMs - 14 * DAY_MS),
+      env.DB.prepare("DELETE FROM login_attempts WHERE window_start < ?").bind(loginCutoffSec),
     ]);
     await pruneAuditLog(env, incidentCutoff);
   }

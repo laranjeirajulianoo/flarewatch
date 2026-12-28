@@ -811,13 +811,24 @@ describe("admin inline script syntax safety", () => {
         .prepare("INSERT INTO incidents (monitor_id, kind, started_at, resolved_at, reason) VALUES ('m-ret', 'downtime', ?, NULL, 'ongoing')")
         .bind(now - 50 * dayMs)
         .run();
+      const nowSec = Math.floor(now / 1000);
+      await db
+        .prepare("INSERT INTO login_attempts (key, failures, window_start) VALUES ('1.2.3.4', 5, ?)")
+        .bind(nowSec - 3600)
+        .run();
+      await db
+        .prepare("INSERT INTO login_attempts (key, failures, window_start) VALUES ('5.6.7.8', 2, ?)")
+        .bind(nowSec - 60)
+        .run();
 
       // Off-hour tick (minute 1) must skip pruning
       await runCronCycle({ DB: db, HISTORY_RETENTION_DAYS: "30", INCIDENT_RETENTION_DAYS: "30" }, now + 60_000);
       const beforePruneLogs = await db.prepare("SELECT COUNT(*) AS c FROM check_logs").first<number>("c");
       const beforePruneInc = await db.prepare("SELECT COUNT(*) AS c FROM incidents").first<number>("c");
+      const beforePruneLogins = await db.prepare("SELECT COUNT(*) AS c FROM login_attempts").first<number>("c");
       expect(beforePruneLogs).toBe(2);
       expect(beforePruneInc).toBe(3);
+      expect(beforePruneLogins).toBe(2);
 
       // Top-of-hour tick (minute 0) prunes expired rows
       await runCronCycle({ DB: db, HISTORY_RETENTION_DAYS: "30", INCIDENT_RETENTION_DAYS: "30" }, now);
@@ -826,6 +837,8 @@ describe("admin inline script syntax safety", () => {
       expect(remaining.results.map((r) => r.reason)).toEqual(["ongoing", "recent"]);
       const remainingLogs = await db.prepare("SELECT latency_ms FROM check_logs ORDER BY checked_at ASC").all<{ latency_ms: number }>();
       expect(remainingLogs.results.map((r) => r.latency_ms)).toEqual([130]);
+      const remainingLogins = await db.prepare("SELECT key FROM login_attempts ORDER BY key ASC").all<{ key: string }>();
+      expect(remainingLogins.results.map((r) => r.key)).toEqual(["5.6.7.8"]);
     } finally {
       close();
     }
