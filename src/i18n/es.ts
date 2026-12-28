@@ -128,6 +128,7 @@ export const es = {
   services: "Servicios",
   recentIncidents: "Incidentes recientes",
   loadingMonitors: "Cargando monitores...",
+  statusLoadFailed: "No se pudieron cargar los datos de estado en este momento.",
   verdictUp: "Todos los sistemas operativos",
   verdictUpSsl: "Todos los sistemas operativos · atención al SSL",
   verdictDownOne: "1 servicio con una interrupción",

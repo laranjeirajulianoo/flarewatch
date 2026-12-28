@@ -128,6 +128,7 @@ export const ptBR = {
   services: "Serviços",
   recentIncidents: "Incidentes recentes",
   loadingMonitors: "Carregando monitores...",
+  statusLoadFailed: "Não foi possível carregar os dados de status agora.",
   verdictUp: "Todos os sistemas operacionais",
   verdictUpSsl: "Todos os sistemas operacionais · atenção ao SSL",
   verdictDownOne: "1 serviço com interrupção",

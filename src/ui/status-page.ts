@@ -118,109 +118,141 @@ export function renderStatusPage(
     };
 
     const fmtDateTimeTz = (ts) => new Date(ts).toLocaleString(undefined, {
-      dateStyle: 'short',
-      timeStyle: 'short',
+      year: '2-digit',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
       timeZoneName: 'short'
     });
 
-    async function load() {
-      const res = await fetch('/api/status');
-      const data = await res.json();
-      const s = data.summary || { total: 0, up: 0, down: 0, avg_uptime_pct: null, avg_latency_ms: null, nearest_ssl_days: null, ssl_warnings: 0 };
-      const overall = data.overall || 'pending';
-      const hasSslWarn = overall === 'up' && (s.ssl_warnings || 0) > 0;
-      const dotCls = hasSslWarn ? 'warn' : overall;
-      const labels = {
-        up: hasSslWarn ? L.verdictUpSsl : L.verdictUp,
-        down: s.down === 1 ? L.verdictDownOne : fmt(L.verdictDownMany, { n: s.down }),
-        pending: L.verdictPending
-      };
+    let hasLoaded = false;
+    let isLoading = false;
 
+    function renderLoadError() {
       document.getElementById('verdict').innerHTML =
         '<div class="verdict-top">' +
-          '<h1 class="verdict-title"><span class="dot ' + esc(dotCls) + '"></span><span>' + esc(labels[overall]) + '</span></h1>' +
-          '<span class="num" style="font-size:12px;color:var(--text-muted)">' + esc(L.updated) + ' ' + esc(fmtDateTimeTz(data.generatedAt)) + '</span>' +
-        '</div>' +
-        '<div class="verdict-meta num">' +
-          '<span>' + esc(L.online) + ' <strong>' + s.up + '/' + s.total + '</strong></span>' +
-          '<span>' + esc(L.uptime24hLabel) + ' <strong>' + (s.avg_uptime_pct != null ? s.avg_uptime_pct + '%' : '—') + '</strong></span>' +
-          '<span>' + esc(L.avgLatency) + ' <strong>' + (s.avg_latency_ms != null ? s.avg_latency_ms + 'ms' : '—') + '</strong></span>' +
-          (s.nearest_ssl_days != null ? '<span>SSL <strong style="color:' + (s.nearest_ssl_days <= 14 ? 'var(--warn)' : 'var(--text)') + '">' + s.nearest_ssl_days + 'd</strong></span>' : '') +
+          '<h1 class="verdict-title"><span class="dot down"></span><span>' + esc(L.statusLoadFailed) + '</span></h1>' +
+          '<button class="btn" type="button" onclick="load()">' + esc(L.retry) + '</button>' +
         '</div>';
+      document.getElementById('services').innerHTML =
+        '<div style="padding:20px;color:var(--text-muted)">' + esc(L.statusLoadFailed) + '</div>';
+      document.getElementById('incidents').innerHTML =
+        '<div style="padding:16px 20px;color:var(--text-muted)">' + esc(L.statusLoadFailed) + '</div>';
+    }
 
-      const svcEl = document.getElementById('services');
-      if (!data.monitors.length) {
-        svcEl.innerHTML = '<div style="padding:20px;color:var(--text-muted)">' + esc(L.noPublicMonitors) + '</div>';
-      } else {
-        svcEl.innerHTML = data.monitors.map((m) => {
-          const hist = m.history || [];
-          const bars = [];
-          const pad = Math.max(0, 45 - hist.length);
-          for (let i = 0; i < pad; i++) bars.push('<div class="bar"></div>');
-          for (const h of hist.slice(-45)) {
-            const tip = h.status.toUpperCase() + (h.latency_ms != null ? ' • ' + h.latency_ms + 'ms' : '') + ' • ' + fmtDateTimeTz(h.checked_at);
-            bars.push('<div class="bar ' + esc(h.status) + '" title="' + esc(tip) + '"></div>');
-          }
-          const sslWarn = m.ssl_days_left != null && m.ssl_days_left <= 14
-            ? '<span class="pill warn" title="' + esc(L.sslExpiringSoon) + '">' + IC_SHIELD + ' ' + m.ssl_days_left + 'd</span>'
-            : '';
-          const typeIc = '<span class="svc-type-ic" title="' + (m.type === 'http' ? 'HTTP/HTTPS' : 'Heartbeat') + '">' + (m.type === 'http' ? IC_GLOBE : IC_HB) + '</span>';
-          const isOpen = openIds.has(m.id);
-          const detailContent = m.type === 'http'
-            ? '<div class="detail-grid">' +
-                renderSparkline(hist) +
-                '<div class="stat-row num">' +
-                  '<div class="stat-item"><span class="stat-k">' + esc(L.statNow) + '</span><span class="stat-v">' + (m.last_latency_ms != null ? m.last_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
-                  '<div class="stat-item"><span class="stat-k">' + esc(L.statAvg) + '</span><span class="stat-v">' + (m.avg_latency_ms != null ? m.avg_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
-                  '<div class="stat-item"><span class="stat-k">P95</span><span class="stat-v">' + (m.p95_latency_ms != null ? m.p95_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
-                  '<div class="stat-item"><span class="stat-k">SSL</span><span class="stat-v">' + (m.ssl_days_left != null ? m.ssl_days_left + '<span class="unit">d</span>' : '—') + '</span></div>' +
-                  '<div class="stat-item"><span class="stat-k">' + esc(L.statChecked) + '</span><span class="stat-v">' + fmtAgo(m.last_checked_at) + '</span></div>' +
+    async function load() {
+      if (isLoading) return;
+      isLoading = true;
+      try {
+        const res = await fetch('/api/status');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data || !Array.isArray(data.monitors) || !Array.isArray(data.incidents)) {
+          throw new Error('Invalid status payload');
+        }
+        const s = data.summary || { total: 0, up: 0, down: 0, avg_uptime_pct: null, avg_latency_ms: null, nearest_ssl_days: null, ssl_warnings: 0 };
+        const overall = data.overall || 'pending';
+        const hasSslWarn = overall === 'up' && (s.ssl_warnings || 0) > 0;
+        const dotCls = hasSslWarn ? 'warn' : overall;
+        const labels = {
+          up: hasSslWarn ? L.verdictUpSsl : L.verdictUp,
+          down: s.down === 1 ? L.verdictDownOne : fmt(L.verdictDownMany, { n: s.down }),
+          pending: L.verdictPending
+        };
+
+        document.getElementById('verdict').innerHTML =
+          '<div class="verdict-top">' +
+            '<h1 class="verdict-title"><span class="dot ' + esc(dotCls) + '"></span><span>' + esc(labels[overall] || L.verdictPending) + '</span></h1>' +
+            '<span class="num" style="font-size:12px;color:var(--text-muted)">' + esc(L.updated) + ' ' + esc(fmtDateTimeTz(data.generatedAt)) + '</span>' +
+          '</div>' +
+          '<div class="verdict-meta num">' +
+            '<span>' + esc(L.online) + ' <strong>' + s.up + '/' + s.total + '</strong></span>' +
+            '<span>' + esc(L.uptime24hLabel) + ' <strong>' + (s.avg_uptime_pct != null ? s.avg_uptime_pct + '%' : '—') + '</strong></span>' +
+            '<span>' + esc(L.avgLatency) + ' <strong>' + (s.avg_latency_ms != null ? s.avg_latency_ms + 'ms' : '—') + '</strong></span>' +
+            (s.nearest_ssl_days != null ? '<span>SSL <strong style="color:' + (s.nearest_ssl_days <= 14 ? 'var(--warn)' : 'var(--text)') + '">' + s.nearest_ssl_days + 'd</strong></span>' : '') +
+          '</div>';
+
+        const svcEl = document.getElementById('services');
+        if (!data.monitors.length) {
+          svcEl.innerHTML = '<div style="padding:20px;color:var(--text-muted)">' + esc(L.noPublicMonitors) + '</div>';
+        } else {
+          svcEl.innerHTML = data.monitors.map((m) => {
+            const hist = m.history || [];
+            const bars = [];
+            const pad = Math.max(0, 45 - hist.length);
+            for (let i = 0; i < pad; i++) bars.push('<div class="bar"></div>');
+            for (const h of hist.slice(-45)) {
+              const tip = h.status.toUpperCase() + (h.latency_ms != null ? ' • ' + h.latency_ms + 'ms' : '') + ' • ' + fmtDateTimeTz(h.checked_at);
+              bars.push('<div class="bar ' + esc(h.status) + '" title="' + esc(tip) + '"></div>');
+            }
+            const sslWarn = m.ssl_days_left != null && m.ssl_days_left <= 14
+              ? '<span class="pill warn" title="' + esc(L.sslExpiringSoon) + '">' + IC_SHIELD + ' ' + m.ssl_days_left + 'd</span>'
+              : '';
+            const typeIc = '<span class="svc-type-ic" title="' + (m.type === 'http' ? 'HTTP/HTTPS' : 'Heartbeat') + '">' + (m.type === 'http' ? IC_GLOBE : IC_HB) + '</span>';
+            const isOpen = openIds.has(m.id);
+            const detailContent = m.type === 'http'
+              ? '<div class="detail-grid">' +
+                  renderSparkline(hist) +
+                  '<div class="stat-row num">' +
+                    '<div class="stat-item"><span class="stat-k">' + esc(L.statNow) + '</span><span class="stat-v">' + (m.last_latency_ms != null ? m.last_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
+                    '<div class="stat-item"><span class="stat-k">' + esc(L.statAvg) + '</span><span class="stat-v">' + (m.avg_latency_ms != null ? m.avg_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
+                    '<div class="stat-item"><span class="stat-k">P95</span><span class="stat-v">' + (m.p95_latency_ms != null ? m.p95_latency_ms + '<span class="unit">ms</span>' : '—') + '</span></div>' +
+                    '<div class="stat-item"><span class="stat-k">SSL</span><span class="stat-v">' + (m.ssl_days_left != null ? m.ssl_days_left + '<span class="unit">d</span>' : '—') + '</span></div>' +
+                    '<div class="stat-item"><span class="stat-k">' + esc(L.statChecked) + '</span><span class="stat-v">' + fmtAgo(m.last_checked_at) + '</span></div>' +
+                  '</div>' +
+                '</div>'
+              : '<div class="stat-row num">' +
+                  '<div class="stat-item"><span class="stat-k">' + esc(L.statType) + '</span><span class="stat-v">' + esc(L.heartbeat) + '</span></div>' +
+                  '<div class="stat-item"><span class="stat-k">' + esc(L.statCadence) + '</span><span class="stat-v">' + m.interval_sec + '<span class="unit">s</span> (+' + m.grace_sec + '<span class="unit">s</span>)</span></div>' +
+                  '<div class="stat-item"><span class="stat-k">' + esc(L.statLastPing) + '</span><span class="stat-v">' + fmtAgo(m.last_checked_at) + '</span></div>' +
+                '</div>';
+
+            return '<div id="svc-' + esc(m.id) + '" class="svc-row' + (isOpen ? ' open' : '') + '">' +
+              '<button class="svc-head" type="button" onclick="toggleRow(\\'' + esc(m.id) + '\\')">' +
+                '<div class="svc-top">' +
+                  '<span class="svc-name"><span class="dot ' + esc(m.status) + '"></span><span>' + esc(m.name) + '</span>' + typeIc + sslWarn + '</span>' +
+                  '<span class="svc-right num">' +
+                    '<span title="' + esc(L.uptimeTitle) + '">' + (m.uptime_pct != null ? m.uptime_pct + '%' : '—') + '</span>' +
+                    '<span class="svc-chevron">▸</span>' +
+                  '</span>' +
                 '</div>' +
-              '</div>'
-            : '<div class="stat-row num">' +
-                '<div class="stat-item"><span class="stat-k">' + esc(L.statType) + '</span><span class="stat-v">' + esc(L.heartbeat) + '</span></div>' +
-                '<div class="stat-item"><span class="stat-k">' + esc(L.statCadence) + '</span><span class="stat-v">' + m.interval_sec + '<span class="unit">s</span> (+' + m.grace_sec + '<span class="unit">s</span>)</span></div>' +
-                '<div class="stat-item"><span class="stat-k">' + esc(L.statLastPing) + '</span><span class="stat-v">' + fmtAgo(m.last_checked_at) + '</span></div>' +
-              '</div>';
-
-          return '<div id="svc-' + esc(m.id) + '" class="svc-row' + (isOpen ? ' open' : '') + '">' +
-            '<button class="svc-head" type="button" onclick="toggleRow(\\'' + esc(m.id) + '\\')">' +
-              '<div class="svc-top">' +
-                '<span class="svc-name"><span class="dot ' + esc(m.status) + '"></span><span>' + esc(m.name) + '</span>' + typeIc + sslWarn + '</span>' +
-                '<span class="svc-right num">' +
-                  '<span title="' + esc(L.uptimeTitle) + '">' + (m.uptime_pct != null ? m.uptime_pct + '%' : '—') + '</span>' +
-                  '<span class="svc-chevron">▸</span>' +
-                '</span>' +
+                '<div class="bars">' + bars.join('') + '</div>' +
+                '<div class="bars-axis" style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:4px">' +
+                  '<span>' + esc(L.oldest) + '</span><span>' + esc(fmt(L.lastChecks, { n: Math.min(45, hist.length || 45) })) + '</span><span>' + esc(L.statNow) + '</span>' +
+                '</div>' +
+              '</button>' +
+              '<div class="svc-detail">' +
+                detailContent +
+                (m.last_error ? '<div class="err-line">' + esc(m.last_error) + '</div>' : '') +
               '</div>' +
-              '<div class="bars">' + bars.join('') + '</div>' +
-              '<div class="bars-axis" style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:4px">' +
-                '<span>' + esc(L.oldest) + '</span><span>' + esc(fmt(L.lastChecks, { n: Math.min(45, hist.length || 45) })) + '</span><span>' + esc(L.statNow) + '</span>' +
-              '</div>' +
-            '</button>' +
-            '<div class="svc-detail">' +
-              detailContent +
-              (m.last_error ? '<div class="err-line">' + esc(m.last_error) + '</div>' : '') +
-            '</div>' +
-          '</div>';
-        }).join('');
-      }
+            '</div>';
+          }).join('');
+        }
 
-      const incEl = document.getElementById('incidents');
-      if (!data.incidents.length) {
-        incEl.innerHTML = '<div style="padding:16px 20px;color:var(--text-muted)">' + esc(L.noIncidents) + '</div>';
-      } else {
-        incEl.innerHTML = data.incidents.map((inc) => {
-          const dur = inc.resolved_at
-            ? fmtDuration(inc.resolved_at - inc.started_at)
-            : L.ongoing + ' · ' + fmtDuration(data.generatedAt - inc.started_at);
-          return '<div class="inc-row">' +
-            '<div class="inc-top">' +
-              '<div style="display:flex;align-items:center;gap:8px"><strong>' + esc(inc.monitor_name) + '</strong><span class="pill ' + (inc.resolved_at ? 'up' : 'down') + '">' + (inc.resolved_at ? L.resolved : L.ongoing) + '</span></div>' +
-              '<span class="num" style="font-size:12px;color:var(--text-muted)">' + esc(dur) + '</span>' +
-            '</div>' +
-            '<div class="inc-sub">' + esc(inc.reason || inc.kind) + ' · ' + new Date(inc.started_at).toLocaleString() + '</div>' +
-          '</div>';
-        }).join('');
+        const incEl = document.getElementById('incidents');
+        if (!data.incidents.length) {
+          incEl.innerHTML = '<div style="padding:16px 20px;color:var(--text-muted)">' + esc(L.noIncidents) + '</div>';
+        } else {
+          incEl.innerHTML = data.incidents.map((inc) => {
+            const dur = inc.resolved_at
+              ? fmtDuration(inc.resolved_at - inc.started_at)
+              : L.ongoing + ' · ' + fmtDuration(data.generatedAt - inc.started_at);
+            return '<div class="inc-row">' +
+              '<div class="inc-top">' +
+                '<div style="display:flex;align-items:center;gap:8px"><strong>' + esc(inc.monitor_name) + '</strong><span class="pill ' + (inc.resolved_at ? 'up' : 'down') + '">' + (inc.resolved_at ? L.resolved : L.ongoing) + '</span></div>' +
+                '<span class="num" style="font-size:12px;color:var(--text-muted)">' + esc(dur) + '</span>' +
+              '</div>' +
+              '<div class="inc-sub">' + esc(inc.reason || inc.kind) + ' · ' + esc(fmtDateTimeTz(inc.started_at)) + '</div>' +
+            '</div>';
+          }).join('');
+        }
+        hasLoaded = true;
+      } catch (err) {
+        console.error('Failed to load status:', err);
+        if (!hasLoaded) renderLoadError();
+      } finally {
+        isLoading = false;
       }
     }
     load();

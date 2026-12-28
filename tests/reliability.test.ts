@@ -1494,4 +1494,178 @@ describe("heartbeat POST enforcement, structured logs, audit log, i18n", () => {
     expect(adminPt).toContain("Monitores");
     expect(adminPt).toContain("Incidentes");
   });
+
+  it("executes status page inline script across locales with consistent timezone and error recovery", async () => {
+    const { renderStatusPage } = await import("../src/ui/status-page.js");
+    const samplePayload = {
+      overall: "up",
+      summary: {
+        total: 2,
+        up: 2,
+        down: 0,
+        avg_uptime_pct: 99.9,
+        avg_latency_ms: 120,
+        nearest_ssl_days: 10,
+        ssl_warnings: 1,
+      },
+      generatedAt: Date.UTC(2026, 11, 28, 2, 40, 0),
+      monitors: [
+        {
+          id: "http-1",
+          name: "Web <App>",
+          type: "http",
+          status: "up",
+          interval_sec: 60,
+          grace_sec: 60,
+          last_checked_at: Date.UTC(2026, 11, 28, 2, 39, 0),
+          last_latency_ms: 42,
+          avg_latency_ms: 70,
+          p95_latency_ms: 140,
+          last_error: null,
+          ssl_days_left: 10,
+          uptime_pct: 99.9,
+          history: [
+            { status: "up", latency_ms: 40, checked_at: Date.UTC(2026, 11, 28, 2, 38, 0) },
+            { status: "up", latency_ms: 42, checked_at: Date.UTC(2026, 11, 28, 2, 39, 0) },
+          ],
+        },
+        {
+          id: "hb-1",
+          name: "Nightly Cron",
+          type: "heartbeat",
+          status: "up",
+          interval_sec: 300,
+          grace_sec: 60,
+          last_checked_at: Date.UTC(2026, 11, 28, 2, 35, 0),
+          last_latency_ms: null,
+          avg_latency_ms: null,
+          p95_latency_ms: null,
+          last_error: null,
+          ssl_days_left: null,
+          uptime_pct: 100,
+          history: [],
+        },
+      ],
+      incidents: [
+        {
+          id: 1,
+          kind: "downtime",
+          started_at: Date.UTC(2026, 11, 27, 1, 0, 0),
+          resolved_at: Date.UTC(2026, 11, 27, 1, 15, 0),
+          reason: "Service unavailable",
+          monitor_name: "Web <App>",
+        },
+      ],
+    };
+
+    const extractInlineScript = (html: string): string => {
+      const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+      expect(scripts.length).toBeGreaterThanOrEqual(2);
+      return scripts[1][1];
+    };
+
+    const expectedTz = new Date(samplePayload.generatedAt).toLocaleString(undefined, {
+      year: "2-digit",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+    const expectedIncTz = new Date(samplePayload.incidents[0].started_at).toLocaleString(undefined, {
+      year: "2-digit",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+
+    const locales: Array<{ locale: "en" | "pt-BR" | "es"; okLabel: string; errLabel: string; retryLabel: string }> = [
+      {
+        locale: "en",
+        okLabel: "All systems operational · SSL attention needed",
+        errLabel: "Unable to load status data right now.",
+        retryLabel: "Retry",
+      },
+      {
+        locale: "pt-BR",
+        okLabel: "Todos os sistemas operacionais · atenção ao SSL",
+        errLabel: "Não foi possível carregar os dados de status agora.",
+        retryLabel: "Tentar novamente",
+      },
+      {
+        locale: "es",
+        okLabel: "Todos los sistemas operativos · atención al SSL",
+        errLabel: "No se pudieron cargar los datos de estado en este momento.",
+        retryLabel: "Reintentar",
+      },
+    ];
+
+    for (const { locale, okLabel, errLabel, retryLabel } of locales) {
+      const script = extractInlineScript(renderStatusPage("Status", undefined, null, false, locale));
+      const els = {
+        verdict: { innerHTML: "loading" },
+        services: { innerHTML: "loading" },
+        incidents: { innerHTML: "loading" },
+      };
+      const doc = { getElementById: (id: string) => els[id as keyof typeof els] };
+      const win: Record<string, unknown> = {};
+      const loggedErrors: unknown[] = [];
+      const mockConsole = { error: (...args: unknown[]) => loggedErrors.push(args) };
+
+      let responder: () => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> = async () => ({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: "boom" }),
+      });
+
+      const run = new Function(
+        "document",
+        "window",
+        "fetch",
+        "setInterval",
+        "console",
+        `${script}\nreturn { load };`,
+      ) as (
+        d: typeof doc,
+        w: typeof win,
+        f: () => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>,
+        si: () => number,
+        c: typeof mockConsole,
+      ) => { load: () => Promise<void> };
+
+      const api = run(doc, win, () => responder(), () => 0, mockConsole);
+      await new Promise((r) => setTimeout(r, 0));
+
+      // Initial failure renders error + retry button instead of hanging on Loading...
+      expect(els.verdict.innerHTML).toContain(errLabel);
+      expect(els.verdict.innerHTML).toContain(retryLabel);
+      expect(els.services.innerHTML).toContain(errLabel);
+      expect(els.incidents.innerHTML).toContain(errLabel);
+      expect(loggedErrors.length).toBe(1);
+
+      // Recovery on retry renders escaped HTML and consistent timezone timestamps
+      responder = async () => ({ ok: true, status: 200, json: async () => samplePayload });
+      await api.load();
+
+      expect(els.verdict.innerHTML).toContain(okLabel);
+      expect(els.verdict.innerHTML).toContain(expectedTz);
+      expect(els.services.innerHTML).toContain("Web &lt;App&gt;");
+      expect(els.services.innerHTML).toContain("Nightly Cron");
+      expect(els.incidents.innerHTML).toContain("Web &lt;App&gt;");
+      expect(els.incidents.innerHTML).toContain(expectedIncTz);
+
+      // Subsequent background refresh failure preserves last known good DOM
+      const prevVerdict = els.verdict.innerHTML;
+      const prevServices = els.services.innerHTML;
+      responder = async () => {
+        throw new Error("network down");
+      };
+      await api.load();
+      expect(els.verdict.innerHTML).toBe(prevVerdict);
+      expect(els.services.innerHTML).toBe(prevServices);
+      expect(loggedErrors.length).toBe(2);
+    }
+  });
 });
