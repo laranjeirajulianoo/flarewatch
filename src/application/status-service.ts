@@ -94,18 +94,22 @@ export async function getPublicStatusPayload(env: Env): Promise<{ body: string; 
     pending = (async () => {
       const since24h = now - DAY_MS;
       const sslWarnDays = Math.max(Number(env.SSL_WARN_DAYS || "14"), 1);
-      const [monitorsRes, logsRes, incidentsRes, downtime24hRes] = await Promise.all([
-        env.DB.prepare("SELECT * FROM monitors WHERE is_public = 1 AND is_paused = 0 ORDER BY created_at ASC").all<MonitorRow>(),
+      const monitorsRes = await env.DB.prepare(
+        "SELECT * FROM monitors WHERE is_public = 1 AND is_paused = 0 ORDER BY created_at ASC",
+      ).all<MonitorRow>();
+      const historyStmts = monitorsRes.results.map((m) =>
         env.DB.prepare(
-          `SELECT monitor_id, status, latency_ms, checked_at FROM (
-             SELECT l.monitor_id, l.status, l.latency_ms, l.checked_at,
-                    ROW_NUMBER() OVER (PARTITION BY l.monitor_id ORDER BY l.checked_at DESC) AS rn
-             FROM check_logs l
-             JOIN monitors m ON m.id = l.monitor_id
-             WHERE m.is_public = 1 AND m.is_paused = 0
-           ) WHERE rn <= 45
-           ORDER BY checked_at ASC`,
-        ).all<Pick<CheckLogRow, "monitor_id" | "status" | "latency_ms" | "checked_at">>(),
+          `SELECT monitor_id, status, latency_ms, checked_at
+           FROM check_logs
+           WHERE monitor_id = ?
+           ORDER BY checked_at DESC
+           LIMIT 45`,
+        ).bind(m.id),
+      );
+      const [historyBatch, incidentsRes, downtime24hRes] = await Promise.all([
+        historyStmts.length > 0
+          ? env.DB.batch<Pick<CheckLogRow, "monitor_id" | "status" | "latency_ms" | "checked_at">>(historyStmts)
+          : Promise.resolve([]),
         env.DB.prepare(
           `SELECT i.id, i.kind, i.started_at, i.resolved_at, i.reason, m.name AS monitor_name
            FROM incidents i
@@ -126,13 +130,15 @@ export async function getPublicStatusPayload(env: Env): Promise<{ body: string; 
       ]);
 
       const logsByMonitor = new Map<string, Array<Pick<CheckLogRow, "status" | "latency_ms" | "checked_at">>>();
-      for (const row of logsRes.results) {
-        let arr = logsByMonitor.get(row.monitor_id);
-        if (!arr) {
-          arr = [];
-          logsByMonitor.set(row.monitor_id, arr);
-        }
-        arr.push({ status: row.status, latency_ms: row.latency_ms, checked_at: row.checked_at });
+      for (const res of historyBatch) {
+        const rows = res.results;
+        if (rows.length === 0) continue;
+        const monitorId = rows[0].monitor_id;
+        const chronological = rows
+          .slice()
+          .reverse()
+          .map((row) => ({ status: row.status, latency_ms: row.latency_ms, checked_at: row.checked_at }));
+        logsByMonitor.set(monitorId, chronological);
       }
 
       const downtimeByMonitor = new Map<string, Array<{ started_at: number; resolved_at: number | null }>>();

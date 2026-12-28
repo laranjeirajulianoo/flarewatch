@@ -200,23 +200,24 @@ export async function getMonitorMetrics(env: Env, id: string, windowQuery: strin
 
   let latency: { avg_ms: number; p50_ms: number; p95_ms: number; p99_ms: number } | null = null;
   if (monitor.type === "http" && latencyCount > 0 && summaryRow?.avg_latency_ms != null) {
-    const off50 = Math.min(latencyCount - 1, Math.max(0, Math.ceil(0.5 * latencyCount) - 1));
-    const off95 = Math.min(latencyCount - 1, Math.max(0, Math.ceil(0.95 * latencyCount) - 1));
-    const off99 = Math.min(latencyCount - 1, Math.max(0, Math.ceil(0.99 * latencyCount) - 1));
-    const pctSql = `SELECT latency_ms FROM check_logs
-                    WHERE monitor_id = ? AND checked_at >= ? AND checked_at <= ? AND status = 'up' AND latency_ms IS NOT NULL
-                    ORDER BY latency_ms ASC LIMIT 1 OFFSET ?`;
-    const [r50, r95, r99] = await Promise.all([
-      env.DB.prepare(pctSql).bind(id, startMs, nowMs, off50).first<{ latency_ms: number }>(),
-      env.DB.prepare(pctSql).bind(id, startMs, nowMs, off95).first<{ latency_ms: number }>(),
-      env.DB.prepare(pctSql).bind(id, startMs, nowMs, off99).first<{ latency_ms: number }>(),
-    ]);
+    const latencyRows = await env.DB.prepare(
+      `SELECT latency_ms FROM check_logs
+       WHERE monitor_id = ? AND checked_at >= ? AND checked_at <= ? AND status = 'up' AND latency_ms IS NOT NULL
+       ORDER BY latency_ms ASC`,
+    )
+      .bind(id, startMs, nowMs)
+      .all<{ latency_ms: number }>();
+    const values = latencyRows.results.map((r) => Number(r.latency_ms));
     const avgMs = Math.round(Number(summaryRow.avg_latency_ms));
+    const pickPct = (p: number) =>
+      values.length > 0
+        ? Math.round(values[Math.min(values.length - 1, Math.max(0, Math.ceil(p * values.length) - 1))])
+        : avgMs;
     latency = {
       avg_ms: avgMs,
-      p50_ms: Math.round(Number(r50?.latency_ms ?? avgMs)),
-      p95_ms: Math.round(Number(r95?.latency_ms ?? avgMs)),
-      p99_ms: Math.round(Number(r99?.latency_ms ?? avgMs)),
+      p50_ms: pickPct(0.5),
+      p95_ms: pickPct(0.95),
+      p99_ms: pickPct(0.99),
     };
   }
 

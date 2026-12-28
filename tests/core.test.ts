@@ -776,16 +776,25 @@ describe("admin inline script syntax safety", () => {
     expect(js.match(/esc\(/g)).toHaveLength(1);
   });
 
-  it("prunes resolved incidents older than INCIDENT_RETENTION_DAYS while keeping ongoing and recent ones", async () => {
+  it("prunes old check_logs and resolved incidents hourly at minute 0 while skipping off-hour ticks", async () => {
     const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
-    const now = 1_766_900_000_000;
-    const dayMs = 24 * 60 * 60 * 1000;
+    const hourMs = 60 * 60 * 1000;
+    const now = Math.floor(1_766_900_000_000 / hourMs) * hourMs;
+    const dayMs = 24 * hourMs;
     try {
       await db
         .prepare(
           "INSERT INTO monitors (id, name, type, url, is_paused, created_at, updated_at) VALUES ('m-ret', 'Ret', 'http', 'https://example.com', 1, ?, ?)",
         )
         .bind(now, now)
+        .run();
+      await db
+        .prepare("INSERT INTO check_logs (monitor_id, status, latency_ms, checked_at) VALUES ('m-ret', 'up', 120, ?)")
+        .bind(now - 31 * dayMs)
+        .run();
+      await db
+        .prepare("INSERT INTO check_logs (monitor_id, status, latency_ms, checked_at) VALUES ('m-ret', 'up', 130, ?)")
+        .bind(now - 2 * dayMs)
         .run();
       // Old resolved (40 days ago) -> should be pruned with INCIDENT_RETENTION_DAYS=30
       await db
@@ -803,10 +812,52 @@ describe("admin inline script syntax safety", () => {
         .bind(now - 50 * dayMs)
         .run();
 
-      await runCronCycle({ DB: db, INCIDENT_RETENTION_DAYS: "30" }, now);
+      // Off-hour tick (minute 1) must skip pruning
+      await runCronCycle({ DB: db, HISTORY_RETENTION_DAYS: "30", INCIDENT_RETENTION_DAYS: "30" }, now + 60_000);
+      const beforePruneLogs = await db.prepare("SELECT COUNT(*) AS c FROM check_logs").first<number>("c");
+      const beforePruneInc = await db.prepare("SELECT COUNT(*) AS c FROM incidents").first<number>("c");
+      expect(beforePruneLogs).toBe(2);
+      expect(beforePruneInc).toBe(3);
+
+      // Top-of-hour tick (minute 0) prunes expired rows
+      await runCronCycle({ DB: db, HISTORY_RETENTION_DAYS: "30", INCIDENT_RETENTION_DAYS: "30" }, now);
 
       const remaining = await db.prepare("SELECT reason FROM incidents ORDER BY reason ASC").all<{ reason: string }>();
       expect(remaining.results.map((r) => r.reason)).toEqual(["ongoing", "recent"]);
+      const remainingLogs = await db.prepare("SELECT latency_ms FROM check_logs ORDER BY checked_at ASC").all<{ latency_ms: number }>();
+      expect(remainingLogs.results.map((r) => r.latency_ms)).toEqual([130]);
+    } finally {
+      close();
+    }
+  });
+
+  it("returns latest 45 check_logs per public monitor in chronological order on /api/status", async () => {
+    const { db, close } = createSqliteD1(":memory:", resolve(process.cwd(), "migrations"));
+    const now = 1_766_900_000_000;
+    try {
+      await db
+        .prepare(
+          "INSERT INTO monitors (id, name, type, url, status, is_public, is_paused, created_at, updated_at) VALUES ('m-hist', 'Hist', 'http', 'https://hist.example.com', 'up', 1, 0, ?, ?)",
+        )
+        .bind(now, now)
+        .run();
+      const inserts = Array.from({ length: 60 }, (_, i) =>
+        db
+          .prepare("INSERT INTO check_logs (monitor_id, status, latency_ms, checked_at) VALUES ('m-hist', 'up', ?, ?)")
+          .bind(100 + i, now - (60 - i) * 60_000),
+      );
+      await db.batch(inserts);
+
+      const res = await app.fetch(new Request("http://localhost/api/status"), { DB: db });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as {
+        monitors: Array<{ id: string; history: Array<{ latency_ms: number; checked_at: number }> }>;
+      };
+      const hist = data.monitors.find((m) => m.id === "m-hist")?.history ?? [];
+      expect(hist).toHaveLength(45);
+      expect(hist[0]?.latency_ms).toBe(115);
+      expect(hist[44]?.latency_ms).toBe(159);
+      expect(hist[0]!.checked_at).toBeLessThan(hist[44]!.checked_at);
     } finally {
       close();
     }

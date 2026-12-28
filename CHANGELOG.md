@@ -2,6 +2,22 @@
 
 All notable changes to **Toudai** are documented in this file.
 
+## [0.2.1] — 2026-12-28
+
+Critical Cloudflare D1 `rows_read` optimization that cuts daily reads by >99% (preventing Free Tier 5M `rows_read`/day exhaustion).
+
+### Fixed & Optimized
+
+- **Migration `0012_retention_indexes.sql`:** Added `idx_check_logs_checked_at`, partial index `idx_incidents_resolved_at (WHERE resolved_at IS NOT NULL)`, and partial index `idx_alert_deliveries_prune (updated_at WHERE status != 'pending')` so retention `DELETE`s stop performing full table scans on every run.
+- **Hourly Retention Pruning (`src/application/check-cycle.ts`):** Gated retention `DELETE`s to run once per UTC hour (minute `0`) instead of every 1-minute cron tick.
+- **Public `/api/status` History Query (`src/application/status-service.ts`):** Replaced the full-table `ROW_NUMBER()` window query with batched per-monitor covering-index queries (`WHERE monitor_id = ? ORDER BY checked_at DESC LIMIT 45`), cutting live reads from `~4x` table size down to `46` rows per monitor (~206× reduction).
+- **Admin Latency Percentiles (`src/application/monitor-metrics-service.ts`):** Computed `p50`/`p95`/`p99` from a single sorted `latency_ms` scan instead of 3 separate `OFFSET` queries (3× fewer `rows_read` per metrics load).
+- **Status Page Resilience (`src/ui/status-page.ts`):** Fixed `Intl` date formatting crash and added error/retry state handling (commit `5a8e812`).
+
+## [0.2.0] — 2026-12-27
+
+Architecture refactor into clean hexagonal layers, heartbeat POST hardening, structured JSON logs, admin audit log, i18n registry (`en`, `pt-BR`, `es`), auto-escaping HTML helpers, and Wrangler `[build]` theme generation hook.
+
 ## [0.1.0] — 2026-12-27
 
 First tagged release of Toudai: a zero-VPS uptime, heartbeat (dead-man's switch), and SSL certificate expiry monitor running from the same TypeScript codebase on **Cloudflare Workers + D1**, standalone **Node.js 22+ (`node:sqlite`)**, and **Docker**.

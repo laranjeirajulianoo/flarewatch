@@ -283,16 +283,18 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   const remindersQueued = await queueStillDownReminders(env, nowMs, fetchImpl);
   const queue = await processAlertQueue(env, nowMs, fetchImpl);
 
-  // 4. Prune old check_logs, resolved incidents and finished deliveries (keeps D1 well within Free Tier)
-  const cutoff = nowMs - retentionDays * DAY_MS;
-  const incidentRetentionDays = Math.max(Number(env.INCIDENT_RETENTION_DAYS || "90"), 7);
-  const incidentCutoff = nowMs - incidentRetentionDays * DAY_MS;
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff),
-    env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
-    pruneAlertDeliveriesStatement(env, nowMs - 14 * DAY_MS),
-  ]);
-  await pruneAuditLog(env, incidentCutoff);
+  // 4. Prune old check_logs, resolved incidents and finished deliveries once per hour (keeps D1 well within Free Tier)
+  if (Math.floor(nowMs / 60_000) % 60 === 0) {
+    const cutoff = nowMs - retentionDays * DAY_MS;
+    const incidentRetentionDays = Math.max(Number(env.INCIDENT_RETENTION_DAYS || "90"), 7);
+    const incidentCutoff = nowMs - incidentRetentionDays * DAY_MS;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff),
+      env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
+      pruneAlertDeliveriesStatement(env, nowMs - 14 * DAY_MS),
+    ]);
+    await pruneAuditLog(env, incidentCutoff);
+  }
 
   // 5. Optional watchdog ping to a federated peer instance (zero-cost dead-man's switch for Toudai itself)
   await pingPeerWatchdog(env, fetchImpl);
