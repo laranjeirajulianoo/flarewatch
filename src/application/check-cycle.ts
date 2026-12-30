@@ -1,5 +1,4 @@
-import { enqueueAlert, processAlertQueue, pruneAlertDeliveriesStatement } from "../alert-queue.js";
-import { pruneAuditLog } from "../audit.js";
+import { type AlertDispatchBudget, DEFAULT_QUEUE_BATCH, enqueueAlert, processAlertQueue } from "../alert-queue.js";
 import {
   computeNextMonitorState,
   DAY_MS,
@@ -13,9 +12,9 @@ import { performHttpCheck } from "../infrastructure/http-prober.js";
 import { pingPeerWatchdog, verifyDownWithPeer } from "../infrastructure/peer-client.js";
 import { lookupSslExpiryMs, SSL_RETRY_BACKOFF_MS } from "../infrastructure/ssl-inspector.js";
 import { logEvent } from "../log.js";
-import { WINDOW_SEC } from "../login-limit.js";
 import type { Env, MonitorRow } from "../types.js";
 import { flushExpiredSilences, handleStatusTransition, queueStillDownReminders } from "./incident-lifecycle.js";
+import { pruneExpiredRecords } from "./retention.js";
 
 export interface SingleCheckOutcome {
   status: "pending" | "up" | "down";
@@ -34,6 +33,7 @@ async function evaluateHttpMonitor(
   fetchImpl: typeof fetch,
   allowSslCheck: boolean,
   sslWarnDays: number,
+  alertBudget?: AlertDispatchBudget,
 ): Promise<SingleCheckOutcome> {
   const res = await performHttpCheck(monitor, fetchImpl, env);
 
@@ -76,6 +76,7 @@ async function evaluateHttpMonitor(
             monitor.id,
             nowMs,
             fetchImpl,
+            alertBudget,
           );
         } else if (daysLeft > sslWarnDays) {
           sslAlerted = 0;
@@ -88,6 +89,7 @@ async function evaluateHttpMonitor(
 
   const state = computeNextMonitorState(monitor, res.status);
   const nextConsecutiveFailures = state.nextConsecutiveFailures;
+  const nextConsecutiveSuccesses = state.nextConsecutiveSuccesses;
   let effectiveStatus = state.effectiveStatus;
   let loggedError = res.error;
 
@@ -116,12 +118,13 @@ async function evaluateHttpMonitor(
   const stmts: D1PreparedStatement[] = [
     env.DB.prepare(
       `UPDATE monitors
-       SET status = ?, consecutive_failures = ?, last_checked_at = ?, last_latency_ms = ?, last_error = ?,
-           ssl_expires_at = ?, ssl_last_checked_at = ?, ssl_alerted = ?, updated_at = ?
+       SET status = ?, consecutive_failures = ?, consecutive_successes = ?, last_checked_at = ?, last_latency_ms = ?,
+           last_error = ?, ssl_expires_at = ?, ssl_last_checked_at = ?, ssl_alerted = ?, updated_at = ?
        WHERE id = ?`,
     ).bind(
       effectiveStatus,
       nextConsecutiveFailures,
+      nextConsecutiveSuccesses,
       nowMs,
       res.latencyMs,
       loggedError,
@@ -151,6 +154,7 @@ async function evaluateHttpMonitor(
       res.latencyMs,
       nowMs,
       fetchImpl,
+      alertBudget,
     );
   }
 
@@ -244,13 +248,14 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   let httpChecked = 0;
   let sslChecked = 0;
   const CONCURRENCY = 6;
+  const alertBudget: AlertDispatchBudget = { remainingInline: DEFAULT_QUEUE_BATCH };
 
   for (let i = 0; i < dueMonitors.length; i += CONCURRENCY) {
     const batch = dueMonitors.slice(i, i + CONCURRENCY);
     await Promise.all(
       batch.map(async (monitor) => {
         const allowSsl = sslChecked < 3;
-        const outcome = await evaluateHttpMonitor(env, monitor, nowMs, fetchImpl, allowSsl, sslWarnDays);
+        const outcome = await evaluateHttpMonitor(env, monitor, nowMs, fetchImpl, allowSsl, sslWarnDays, alertBudget);
         httpChecked++;
         if (outcome.sslChecked) sslChecked++;
       }),
@@ -275,29 +280,17 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
           `INSERT INTO check_logs (monitor_id, status, error, checked_at) VALUES (?, 'down', ?, ?)`,
         ).bind(hb.id, reason, nowMs),
       ]);
-      await handleStatusTransition(env, hb, "down", reason, null, nowMs, fetchImpl);
+      await handleStatusTransition(env, hb, "down", reason, null, nowMs, fetchImpl, alertBudget);
     }
   }
 
   // 3. Expire finished maintenance windows, queue STILL DOWN reminders, then retry due deliveries
-  await flushExpiredSilences(env, nowMs, fetchImpl);
-  const remindersQueued = await queueStillDownReminders(env, nowMs, fetchImpl);
-  const queue = await processAlertQueue(env, nowMs, fetchImpl);
+  await flushExpiredSilences(env, nowMs, fetchImpl, alertBudget);
+  const remindersQueued = await queueStillDownReminders(env, nowMs, fetchImpl, 5, alertBudget);
+  const queue = await processAlertQueue(env, nowMs, fetchImpl, alertBudget.remainingInline);
 
   // 4. Prune old check_logs, resolved incidents, finished deliveries and expired login attempts once per hour
-  if (Math.floor(nowMs / 60_000) % 60 === 0) {
-    const cutoff = nowMs - retentionDays * DAY_MS;
-    const incidentRetentionDays = Math.max(Number(env.INCIDENT_RETENTION_DAYS || "90"), 7);
-    const incidentCutoff = nowMs - incidentRetentionDays * DAY_MS;
-    const loginCutoffSec = Math.floor(nowMs / 1000) - WINDOW_SEC;
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM check_logs WHERE checked_at < ?").bind(cutoff),
-      env.DB.prepare("DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?").bind(incidentCutoff),
-      pruneAlertDeliveriesStatement(env, nowMs - 14 * DAY_MS),
-      env.DB.prepare("DELETE FROM login_attempts WHERE window_start < ?").bind(loginCutoffSec),
-    ]);
-    await pruneAuditLog(env, incidentCutoff);
-  }
+  await pruneExpiredRecords(env, nowMs, retentionDays);
 
   // 5. Optional watchdog ping to a federated peer instance (zero-cost dead-man's switch for Toudai itself)
   await pingPeerWatchdog(env, fetchImpl);
@@ -326,7 +319,8 @@ export async function recordHeartbeatPing(env: Env, token: string, nowMs = Date.
   await env.DB.batch([
     env.DB.prepare(
       `UPDATE monitors
-       SET status = 'up', last_ping_at = ?, last_checked_at = ?, last_error = NULL, updated_at = ?
+       SET status = 'up', consecutive_failures = 0, consecutive_successes = 0,
+           last_ping_at = ?, last_checked_at = ?, last_error = NULL, updated_at = ?
        WHERE id = ?`,
     ).bind(nowMs, nowMs, nowMs, monitor.id),
     env.DB.prepare(
@@ -335,5 +329,13 @@ export async function recordHeartbeatPing(env: Env, token: string, nowMs = Date.
   ]);
 
   await handleStatusTransition(env, monitor, "up", "Heartbeat received", null, nowMs);
-  return { ...monitor, status: "up", last_ping_at: nowMs, last_checked_at: nowMs, last_error: null };
+  return {
+    ...monitor,
+    status: "up",
+    consecutive_failures: 0,
+    consecutive_successes: 0,
+    last_ping_at: nowMs,
+    last_checked_at: nowMs,
+    last_error: null,
+  };
 }

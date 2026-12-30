@@ -112,6 +112,7 @@ export const en = {
   sslAlertCheck: "Alert when SSL expires in ≤ 14 days",
   advancedHttp: "Advanced HTTP options",
   failureThreshold: "Consecutive failures before alert",
+  recoveryThreshold: "Consecutive successes before recovery",
   expectedKeyword: "Expected response keyword (optional)",
   customHeaders: "Custom request headers (optional)",
   editRaw: "Edit raw",

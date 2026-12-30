@@ -19,7 +19,12 @@ const LEASE_MS = 2 * 60 * 1000;
 const BASE_RETRY_MS = 60 * 1000;
 const MAX_RETRY_MS = 60 * 60 * 1000;
 /** Upper bound of deliveries attempted per cron cycle (Workers Free caps subrequests per invocation). */
-const DEFAULT_QUEUE_BATCH = 10;
+export const DEFAULT_QUEUE_BATCH = 10;
+
+/** Shared mutable budget bounding inline alert fetches across a single cron invocation. */
+export interface AlertDispatchBudget {
+  remainingInline: number;
+}
 
 type DeliveryStatus = "pending" | "sent" | "failed" | "superseded";
 
@@ -115,11 +120,13 @@ export interface EnqueueResult {
   queued: number;
   sent: number;
   failed: number;
+  deferred?: number;
 }
 
 /**
- * Persists one delivery per active channel, then attempts them right away.
- * Anything not accepted stays `pending` and is retried by {@link processAlertQueue}.
+ * Persists one delivery per active channel in a single batch, then attempts them right away
+ * up to the optional cron-wide inline budget. Anything not accepted (or deferred) stays
+ * `pending` and is retried by {@link processAlertQueue}.
  */
 export async function enqueueAlert(
   env: Env,
@@ -127,6 +134,7 @@ export async function enqueueAlert(
   monitorId: string | null,
   nowMs = Date.now(),
   fetchImpl: typeof fetch = fetch,
+  alertBudget?: AlertDispatchBudget,
 ): Promise<EnqueueResult> {
   const channels = await listActiveChannels(env);
   if (channels.length === 0) return { queued: 0, sent: 0, failed: 0 };
@@ -158,28 +166,43 @@ export async function enqueueAlert(
   }
 
   const payload = JSON.stringify(evt);
-  const rows: Array<Pick<AlertDeliveryRow, "id" | "channel_ref" | "payload" | "attempts">> = [];
-  for (const ch of targets) {
-    const res = await env.DB.prepare(
-      `INSERT INTO alert_deliveries
-       (channel_ref, monitor_id, event, payload, status, attempts, next_attempt_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?)`,
-    )
-      .bind(ch.ref, monitorId, evt.event, payload, nowMs, nowMs, nowMs)
-      .run();
-    rows.push({ id: Number(res.meta.last_row_id), channel_ref: ch.ref, payload, attempts: 0 });
-  }
+  const insertResults = await env.DB.batch(
+    targets.map((ch) =>
+      env.DB.prepare(
+        `INSERT INTO alert_deliveries
+         (channel_ref, monitor_id, event, payload, status, attempts, next_attempt_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?)`,
+      ).bind(ch.ref, monitorId, evt.event, payload, nowMs, nowMs, nowMs),
+    ),
+  );
+  const rows: Array<Pick<AlertDeliveryRow, "id" | "channel_ref" | "payload" | "attempts">> = insertResults.map(
+    (res, idx) => ({
+      id: Number(res.meta.last_row_id),
+      channel_ref: targets[idx].ref,
+      payload,
+      attempts: 0,
+    }),
+  );
 
-  const outcomes = await Promise.all(rows.map((row) => attemptDelivery(env, row, nowMs, fetchImpl)));
+  // Reserve inline slots synchronously before dispatching so concurrent monitors share the cap.
+  const canSendNow = alertBudget
+    ? Math.max(0, Math.min(rows.length, alertBudget.remainingInline))
+    : rows.length;
+  if (alertBudget) alertBudget.remainingInline -= canSendNow;
+
+  const toSendNow = rows.slice(0, canSendNow);
+  const deferred = rows.length - toSendNow.length;
+  const outcomes = await Promise.all(toSendNow.map((row) => attemptDelivery(env, row, nowMs, fetchImpl)));
   const sent = outcomes.filter((o) => o === "sent").length;
   logEvent("alert_dispatch", {
     alert_event: evt.event,
     monitor_id: monitorId,
     queued: rows.length,
     sent,
-    failed: rows.length - sent,
+    failed: toSendNow.length - sent,
+    deferred,
   });
-  return { queued: rows.length, sent, failed: rows.length - sent };
+  return { queued: rows.length, sent, failed: toSendNow.length - sent, deferred };
 }
 
 export interface QueueRunResult {
@@ -196,6 +219,8 @@ export async function processAlertQueue(
   fetchImpl: typeof fetch = fetch,
   limit = DEFAULT_QUEUE_BATCH,
 ): Promise<QueueRunResult> {
+  if (limit <= 0) return { attempted: 0, sent: 0, retrying: 0, failed: 0 };
+
   const { results } = await env.DB.prepare(
     `SELECT id, channel_ref, payload, attempts FROM alert_deliveries
      WHERE status = 'pending' AND next_attempt_at <= ?

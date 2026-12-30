@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeDowntimeMs, computeUptimePct } from "../src/domain/metrics.js";
-import { computeNextMonitorState, shouldWriteCheckLog } from "../src/domain/monitor-policy.js";
+import { clampThreshold, computeNextMonitorState, shouldWriteCheckLog } from "../src/domain/monitor-policy.js";
 import { html, raw } from "../src/ui/html.js";
 
 describe("domain metrics & monitor policy", () => {
@@ -38,18 +38,55 @@ describe("domain metrics & monitor policy", () => {
     ).toBe(90);
   });
 
-  it("applies failure_threshold transitions and compact-log persistence rules accurately", () => {
+  it("applies failure_threshold, recovery_threshold, clampThreshold, and compact-log persistence rules accurately", () => {
+    expect(clampThreshold(undefined, 1)).toBe(1);
+    expect(clampThreshold(0, 2)).toBe(2);
+    expect(clampThreshold(-3, 1)).toBe(1);
+    expect(clampThreshold(99, 1)).toBe(10);
+    expect(clampThreshold(3.6, 1)).toBe(4);
+
     expect(
       computeNextMonitorState({ status: "up", failure_threshold: 2, consecutive_failures: 0 }, "down"),
-    ).toEqual({ nextConsecutiveFailures: 1, effectiveStatus: "up" });
+    ).toEqual({ nextConsecutiveFailures: 1, nextConsecutiveSuccesses: 0, effectiveStatus: "up" });
 
     expect(
       computeNextMonitorState({ status: "up", failure_threshold: 2, consecutive_failures: 1 }, "down"),
-    ).toEqual({ nextConsecutiveFailures: 2, effectiveStatus: "down" });
+    ).toEqual({ nextConsecutiveFailures: 2, nextConsecutiveSuccesses: 0, effectiveStatus: "down" });
 
+    // Default recovery_threshold (1): recovers immediately on 1st UP check
     expect(
       computeNextMonitorState({ status: "down", failure_threshold: 2, consecutive_failures: 3 }, "up"),
-    ).toEqual({ nextConsecutiveFailures: 0, effectiveStatus: "up" });
+    ).toEqual({ nextConsecutiveFailures: 0, nextConsecutiveSuccesses: 0, effectiveStatus: "up" });
+
+    // Explicit recovery_threshold (2): stays DOWN after 1 UP, resets on flap DOWN, recovers on 2nd consecutive UP
+    expect(
+      computeNextMonitorState(
+        { status: "down", failure_threshold: 2, consecutive_failures: 2, recovery_threshold: 2, consecutive_successes: 0 },
+        "up",
+      ),
+    ).toEqual({ nextConsecutiveFailures: 0, nextConsecutiveSuccesses: 1, effectiveStatus: "down" });
+
+    expect(
+      computeNextMonitorState(
+        { status: "down", failure_threshold: 2, consecutive_failures: 0, recovery_threshold: 2, consecutive_successes: 1 },
+        "down",
+      ),
+    ).toEqual({ nextConsecutiveFailures: 1, nextConsecutiveSuccesses: 0, effectiveStatus: "down" });
+
+    expect(
+      computeNextMonitorState(
+        { status: "down", failure_threshold: 2, consecutive_failures: 0, recovery_threshold: 2, consecutive_successes: 1 },
+        "up",
+      ),
+    ).toEqual({ nextConsecutiveFailures: 0, nextConsecutiveSuccesses: 0, effectiveStatus: "up" });
+
+    // pending -> up is always immediate regardless of recovery_threshold
+    expect(
+      computeNextMonitorState(
+        { status: "pending", failure_threshold: 2, consecutive_failures: 0, recovery_threshold: 3, consecutive_successes: 0 },
+        "up",
+      ),
+    ).toEqual({ nextConsecutiveFailures: 0, nextConsecutiveSuccesses: 0, effectiveStatus: "up" });
 
     // Same 5-min bucket steady-state UP -> skip log
     expect(

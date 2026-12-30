@@ -107,9 +107,15 @@ export function renderAppearanceAndDrawer(trashIcon: string, t: Messages = strin
         <details id="advancedHttpWrap" style="margin-top:12px;border:1px solid var(--border);border-radius:7px;padding:10px 12px;background:var(--bg)">
           <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-secondary)">${t.advancedHttp}</summary>
           <div style="margin-top:10px">
-            <div class="field">
-              <label for="thresholdInput">${t.failureThreshold}</label>
-              <input id="thresholdInput" name="failure_threshold" type="number" value="2" min="1" max="10" />
+            <div class="field-row">
+              <div class="field">
+                <label for="thresholdInput">${t.failureThreshold}</label>
+                <input id="thresholdInput" name="failure_threshold" type="number" value="2" min="1" max="10" />
+              </div>
+              <div class="field">
+                <label for="recoveryThresholdInput">${t.recoveryThreshold}</label>
+                <input id="recoveryThresholdInput" name="recovery_threshold" type="number" value="1" min="1" max="10" />
+              </div>
             </div>
             <div class="field">
               <label for="expectedBodyInput">${t.expectedKeyword}</label>

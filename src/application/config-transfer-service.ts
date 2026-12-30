@@ -1,7 +1,7 @@
 import type { AlertChannelRow, AlertChannelType } from "../alerts.js";
 import { invalidateStatusCache } from "../cache.js";
 import { decryptMonitorHeaders, encryptMonitorHeaders } from "../crypto.js";
-import { getMinIntervalSec } from "../domain/monitor-policy.js";
+import { clampThreshold, getMinIntervalSec } from "../domain/monitor-policy.js";
 import { normalizeImportPayload } from "../importers.js";
 import {
   generateToken,
@@ -88,6 +88,7 @@ export async function exportConfigPayload(env: Env, includeSecrets: boolean) {
         interval_sec: m.interval_sec,
         grace_sec: m.grace_sec,
         failure_threshold: m.failure_threshold ?? 2,
+        recovery_threshold: m.recovery_threshold ?? 1,
         check_ssl: m.check_ssl,
         is_public: m.is_public,
         is_paused: m.is_paused,
@@ -252,7 +253,8 @@ export async function importConfigPayload(
       const timeoutMs = Math.min(Math.max(Number(rec.timeout_ms ?? 8000), 1000), 25000);
       const intervalSec = Math.min(Math.max(Number(rec.interval_sec ?? 60), minInterval), 86400);
       const graceSec = Math.min(Math.max(Number(rec.grace_sec ?? 60), 0), 86400);
-      const failureThreshold = Math.min(Math.max(Math.round(Number(rec.failure_threshold ?? 2) || 2), 1), 10);
+      const failureThreshold = clampThreshold(rec.failure_threshold, 2);
+      const recoveryThreshold = clampThreshold(rec.recovery_threshold, 1);
       const checkSsl = type === "http" && rec.check_ssl !== 0 && rec.check_ssl !== false ? 1 : 0;
       const isPublic = rec.is_public === 0 || rec.is_public === false ? 0 : 1;
       const isPaused = rec.is_paused === 1 || rec.is_paused === true ? 1 : 0;
@@ -268,13 +270,13 @@ export async function importConfigPayload(
         const hdrSql = encryptedHeaders !== undefined ? ", request_headers = ?" : "";
         const params: unknown[] = [
           name, url, expectedStatus, expectedBody, timeoutMs, intervalSec, graceSec, failureThreshold,
-          checkSsl, isPublic, isPaused, now,
+          recoveryThreshold, checkSsl, isPublic, isPaused, now,
         ];
         if (encryptedHeaders !== undefined) params.push(encryptedHeaders);
         params.push(id);
         await env.DB.prepare(
           `UPDATE monitors SET name = ?, url = ?, expected_status = ?, expected_body = ?, timeout_ms = ?,
-           interval_sec = ?, grace_sec = ?, failure_threshold = ?, check_ssl = ?, is_public = ?, is_paused = ?,
+           interval_sec = ?, grace_sec = ?, failure_threshold = ?, recovery_threshold = ?, check_ssl = ?, is_public = ?, is_paused = ?,
            updated_at = ?${hdrSql} WHERE id = ?`,
         )
           .bind(...params)
@@ -283,13 +285,13 @@ export async function importConfigPayload(
         await env.DB.prepare(
           `INSERT INTO monitors
            (id, name, type, url, method, expected_status, expected_body, request_headers, timeout_ms, interval_sec,
-            grace_sec, failure_threshold, consecutive_failures, ping_token, check_ssl, is_public, is_paused, status,
+            grace_sec, failure_threshold, consecutive_failures, recovery_threshold, consecutive_successes, ping_token, check_ssl, is_public, is_paused, status,
             created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'GET', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'pending', ?, ?)`,
+           VALUES (?, ?, ?, ?, 'GET', ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, 'pending', ?, ?)`,
         )
           .bind(
             id, name, type, url, expectedStatus, expectedBody, encryptedHeaders ?? null, timeoutMs,
-            intervalSec, graceSec, failureThreshold, pingToken, checkSsl, isPublic, isPaused, now, now,
+            intervalSec, graceSec, failureThreshold, recoveryThreshold, pingToken, checkSsl, isPublic, isPaused, now, now,
           )
           .run();
       }

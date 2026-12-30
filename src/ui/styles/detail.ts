@@ -128,7 +128,7 @@ export const DETAIL_CSS = `/* --- MONITOR DETAIL SUB-VIEW --- */
 .drawer-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
 .field label { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
 .check-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; cursor: pointer; }
 .check-line input { width: auto; accent-color: var(--accent); }
 

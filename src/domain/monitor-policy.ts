@@ -51,16 +51,38 @@ export function monitorTargetLabel(monitor: MonitorRow): string {
   return monitor.url || `Heartbeat (${monitor.interval_sec}s + ${monitor.grace_sec}s grace)`;
 }
 
-/** Computes next failure streak and effective monitor status applying failure_threshold. */
+/** Clamps a monitor failure/recovery threshold to the supported 1..10 range. */
+export function clampThreshold(raw: unknown, fallback: number): number {
+  return Math.min(Math.max(Math.round(Number(raw ?? fallback) || fallback), 1), 10);
+}
+
+/** Computes next failure/recovery streaks and effective monitor status applying symmetric anti-flapping thresholds. */
 export function computeNextMonitorState(
-  monitor: Pick<MonitorRow, "status" | "failure_threshold" | "consecutive_failures">,
+  monitor: Pick<
+    MonitorRow,
+    "status" | "failure_threshold" | "consecutive_failures" | "recovery_threshold" | "consecutive_successes"
+  >,
   rawStatus: "up" | "down",
-): { nextConsecutiveFailures: number; effectiveStatus: "pending" | "up" | "down" } {
-  const threshold = Math.min(Math.max(Number(monitor.failure_threshold ?? 2), 1), 10);
-  const nextConsecutiveFailures = rawStatus === "down" ? (monitor.consecutive_failures ?? 0) + 1 : 0;
-  const effectiveStatus: "pending" | "up" | "down" =
-    rawStatus === "up" ? "up" : nextConsecutiveFailures >= threshold ? "down" : monitor.status;
-  return { nextConsecutiveFailures, effectiveStatus };
+): { nextConsecutiveFailures: number; nextConsecutiveSuccesses: number; effectiveStatus: "pending" | "up" | "down" } {
+  const failureThreshold = clampThreshold(monitor.failure_threshold, 2);
+  const recoveryThreshold = clampThreshold(monitor.recovery_threshold, 1);
+
+  if (rawStatus === "down") {
+    const nextConsecutiveFailures = (monitor.consecutive_failures ?? 0) + 1;
+    const effectiveStatus: "pending" | "up" | "down" =
+      nextConsecutiveFailures >= failureThreshold ? "down" : monitor.status;
+    return { nextConsecutiveFailures, nextConsecutiveSuccesses: 0, effectiveStatus };
+  }
+
+  if (monitor.status === "down") {
+    const nextConsecutiveSuccesses = (monitor.consecutive_successes ?? 0) + 1;
+    if (nextConsecutiveSuccesses >= recoveryThreshold) {
+      return { nextConsecutiveFailures: 0, nextConsecutiveSuccesses: 0, effectiveStatus: "up" };
+    }
+    return { nextConsecutiveFailures: 0, nextConsecutiveSuccesses, effectiveStatus: "down" };
+  }
+
+  return { nextConsecutiveFailures: 0, nextConsecutiveSuccesses: 0, effectiveStatus: "up" };
 }
 
 /** Determines whether a check_logs row should be persisted under optional compact-log mode. */

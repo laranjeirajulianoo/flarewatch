@@ -112,6 +112,7 @@ export const es = {
   sslAlertCheck: "Alertar cuando el SSL caduque en ≤ 14 días",
   advancedHttp: "Opciones avanzadas de HTTP",
   failureThreshold: "Fallos consecutivos antes de la alerta",
+  recoveryThreshold: "Éxitos consecutivos para recuperar",
   expectedKeyword: "Palabra clave esperada en la respuesta (opcional)",
   customHeaders: "Encabezados personalizados de la petición (opcional)",
   editRaw: "Editar en bruto",
