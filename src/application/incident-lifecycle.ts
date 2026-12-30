@@ -1,4 +1,4 @@
-import { enqueueAlert } from "../alert-queue.js";
+import { type AlertDispatchBudget, enqueueAlert } from "../alert-queue.js";
 import {
   formatDowntimeDuration,
   isMonitorSilenced,
@@ -16,6 +16,7 @@ export async function handleStatusTransition(
   latencyMs: number | null,
   nowMs: number,
   fetchImpl: typeof fetch = fetch,
+  alertBudget?: AlertDispatchBudget,
 ): Promise<void> {
   const prev = monitor.status;
   if (prev === newStatus) return;
@@ -54,6 +55,7 @@ export async function handleStatusTransition(
       monitor.id,
       nowMs,
       fetchImpl,
+      alertBudget,
     );
   } else if (newStatus === "up" && prev === "down") {
     const open = await env.DB.prepare(
@@ -87,6 +89,7 @@ export async function handleStatusTransition(
       monitor.id,
       nowMs,
       fetchImpl,
+      alertBudget,
     );
   }
 }
@@ -95,7 +98,12 @@ export async function handleStatusTransition(
  * Clears expired maintenance windows and alerts if a monitor went down during the window
  * and is still down once the window ends.
  */
-export async function flushExpiredSilences(env: Env, nowMs: number, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function flushExpiredSilences(
+  env: Env,
+  nowMs: number,
+  fetchImpl: typeof fetch = fetch,
+  alertBudget?: AlertDispatchBudget,
+): Promise<void> {
   const { results } = await env.DB.prepare(
     `SELECT * FROM monitors WHERE silenced_until IS NOT NULL AND silenced_until <= ?`,
   )
@@ -131,6 +139,7 @@ export async function flushExpiredSilences(env: Env, nowMs: number, fetchImpl: t
         m.id,
         nowMs,
         fetchImpl,
+        alertBudget,
       );
     }
   }
@@ -145,6 +154,7 @@ export async function queueStillDownReminders(
   nowMs: number,
   fetchImpl: typeof fetch = fetch,
   limit = 5,
+  alertBudget?: AlertDispatchBudget,
 ): Promise<number> {
   const repeatMin = parseAlertRepeatMinutes(env.ALERT_REPEAT_MINUTES);
   if (repeatMin === 0) return 0;
@@ -181,6 +191,7 @@ export async function queueStillDownReminders(
       m.id,
       nowMs,
       fetchImpl,
+      alertBudget,
     );
   }
   return results.length;

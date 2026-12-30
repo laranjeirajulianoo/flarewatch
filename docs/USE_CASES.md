@@ -9,7 +9,7 @@ Create an HTTP/HTTPS monitor in **Admin → Monitors → + New monitor**.
 - **Expected status:** Match any HTTP code (`200`, `204`, `301`, etc.).
 - **Response keyword matching:** Optional substring check (bounded to the first `32 KB` of the response body) to catch broken app states that still return `200 OK` — for example `"status":"healthy"`.
 - **Custom request headers:** Attach `Authorization`, API keys, or `Accept` headers via key-value rows or raw mode. Headers are encrypted at rest with **AES-256-GCM** and never exposed on the public status page.
-- **Anti-flapping failure threshold:** Configure `failure_threshold` (`1–10`, default `2`) so a single transient network blip does not open a false incident or wake up your alert channels.
+- **Anti-flapping thresholds:** Configure `failure_threshold` (`1–10`, default `2`) and `recovery_threshold` (`1–10`, default `1`) so a single transient network blip does not open a false incident or repeatedly flap recovery alerts.
 - **Public vs. Private monitors:** Uncheck **Show on public status page** (`is_public = 0`) to monitor internal APIs, staging services, or admin webhooks privately inside `/admin` with full metrics and alerts.
 
 ## 2. Detailed Per-Monitor Metrics (`/admin`)

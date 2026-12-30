@@ -47,7 +47,11 @@ export function renderAdminMonitorDetailScript(): string {
       if (isDown) {
         const ongoingInc = (data.incidents || []).find((i) => i.resolved_at === null && i.kind === 'downtime');
         const downFor = ongoingInc ? fmtDurationMs(ongoingInc.duration_ms) : (m.last_checked_at ? fmtRelTime(m.last_checked_at) : 'active');
-        const failMeta = !isHb && m.consecutive_failures ? ' (' + m.consecutive_failures + ' consecutive failure' + (m.consecutive_failures === 1 ? '' : 's') + ')' : '';
+        const failMeta = !isHb && m.consecutive_successes
+          ? ' (recovering ' + m.consecutive_successes + '/' + (m.recovery_threshold || 1) + ' checks)'
+          : !isHb && m.consecutive_failures
+            ? ' (' + m.consecutive_failures + ' consecutive failure' + (m.consecutive_failures === 1 ? '' : 's') + ')'
+            : '';
         downBanner.classList.remove('hidden');
         downBanner.innerHTML = html\`
           <div class="down-banner-main">

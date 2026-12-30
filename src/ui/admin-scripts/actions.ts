@@ -66,6 +66,7 @@ export function renderAdminActionsScript(): string {
         request_headers: collectRequestHeaders(),
         clear_request_headers: Boolean(fd.get('clear_request_headers')),
         failure_threshold: Number(fd.get('failure_threshold') || 2),
+        recovery_threshold: Number(fd.get('recovery_threshold') || 1),
         interval_sec: Number(fd.get('interval_sec') || 60),
         grace_sec: Number(fd.get('grace_sec') || 60),
         is_public: fd.get('is_public') ? 1 : 0,

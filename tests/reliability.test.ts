@@ -1669,3 +1669,175 @@ describe("heartbeat POST enforcement, structured logs, audit log, i18n", () => {
     }
   });
 });
+
+describe("anti-flapping recovery_threshold and cron alert dispatch budget", () => {
+  it("keeps monitor down and incident open until consecutive_successes meets recovery_threshold", async () => {
+    const h = setup();
+    try {
+      const auth = { authorization: `Bearer ${h.env.ADMIN_TOKEN}`, "content-type": "application/json" };
+      const createRes = await app.fetch(
+        new Request("http://localhost/api/admin/monitors", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({
+            name: "Flap Guard",
+            type: "http",
+            url: "https://flap.example.com/health",
+            failure_threshold: 2,
+            recovery_threshold: 2,
+            check_ssl: 0,
+          }),
+        }),
+        h.env,
+      );
+      expect(createRes.status).toBe(201);
+      const { id } = (await createRes.json()) as { id: string };
+
+      await h.env.DB.prepare(
+        `INSERT INTO alert_channels (id, name, type, url, is_enabled, created_at, updated_at)
+         VALUES ('ch-flap', 'Hook', 'generic', 'https://hooks.example.com/alert', 1, 1, 1)`,
+      ).run();
+
+      const delivered: string[] = [];
+      let isHealthy = true;
+      const mockFetch: typeof fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith("https://hooks.example.com/")) {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { event?: string };
+          delivered.push(body.event || "unknown");
+          return new Response("ok", { status: 200 });
+        }
+        return new Response(isHealthy ? "ok" : "err", { status: isHealthy ? 200 : 503 });
+      };
+
+      const t0 = 1_766_900_000_000;
+      await runCronCycle(h.env, t0, mockFetch); // pending -> up
+      isHealthy = false;
+      await runCronCycle(h.env, t0 + 65_000, mockFetch); // 1st failure (stays up)
+      await runCronCycle(h.env, t0 + 130_000, mockFetch); // 2nd failure -> down
+
+      let row = await h.env.DB.prepare(
+        "SELECT status, consecutive_failures, consecutive_successes, recovery_threshold FROM monitors WHERE id = ?",
+      )
+        .bind(id)
+        .first<{ status: string; consecutive_failures: number; consecutive_successes: number; recovery_threshold: number }>();
+      expect(row).toEqual({ status: "down", consecutive_failures: 2, consecutive_successes: 0, recovery_threshold: 2 });
+      expect(delivered).toEqual(["down"]);
+
+      // 1st UP check while down: stays down, incident stays open, no recovered alert
+      isHealthy = true;
+      await runCronCycle(h.env, t0 + 195_000, mockFetch);
+      row = await h.env.DB.prepare(
+        "SELECT status, consecutive_failures, consecutive_successes, recovery_threshold FROM monitors WHERE id = ?",
+      )
+        .bind(id)
+        .first<{ status: string; consecutive_failures: number; consecutive_successes: number; recovery_threshold: number }>();
+      expect(row).toEqual({ status: "down", consecutive_failures: 0, consecutive_successes: 1, recovery_threshold: 2 });
+      let openInc = await h.env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL",
+      )
+        .bind(id)
+        .first<{ n: number }>();
+      expect(openInc?.n).toBe(1);
+      expect(delivered).toEqual(["down"]);
+
+      // Flap back to DOWN: resets consecutive_successes, no duplicate incident or down alert
+      isHealthy = false;
+      await runCronCycle(h.env, t0 + 260_000, mockFetch);
+      row = await h.env.DB.prepare(
+        "SELECT status, consecutive_failures, consecutive_successes, recovery_threshold FROM monitors WHERE id = ?",
+      )
+        .bind(id)
+        .first<{ status: string; consecutive_failures: number; consecutive_successes: number; recovery_threshold: number }>();
+      expect(row).toEqual({ status: "down", consecutive_failures: 1, consecutive_successes: 0, recovery_threshold: 2 });
+      expect(delivered).toEqual(["down"]);
+
+      // Two consecutive UP checks: resolves incident and sends recovered alert
+      isHealthy = true;
+      await runCronCycle(h.env, t0 + 325_000, mockFetch);
+      expect(delivered).toEqual(["down"]);
+      await runCronCycle(h.env, t0 + 390_000, mockFetch);
+      row = await h.env.DB.prepare(
+        "SELECT status, consecutive_failures, consecutive_successes, recovery_threshold FROM monitors WHERE id = ?",
+      )
+        .bind(id)
+        .first<{ status: string; consecutive_failures: number; consecutive_successes: number; recovery_threshold: number }>();
+      expect(row).toEqual({ status: "up", consecutive_failures: 0, consecutive_successes: 0, recovery_threshold: 2 });
+      openInc = await h.env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL",
+      )
+        .bind(id)
+        .first<{ n: number }>();
+      expect(openInc?.n).toBe(0);
+      expect(delivered).toEqual(["down", "recovered"]);
+
+      // Config export/import preserves recovery_threshold
+      const expRes = await app.fetch(
+        new Request("http://localhost/api/admin/config/export", { headers: { authorization: auth.authorization } }),
+        h.env,
+      );
+      const exported = (await expRes.json()) as { monitors: Array<{ id: string; recovery_threshold: number }> };
+      expect(exported.monitors.find((m) => m.id === id)?.recovery_threshold).toBe(2);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("caps inline webhook dispatches per cron cycle and drains deferred pending rows on the next tick", async () => {
+    const h = setup();
+    try {
+      const now = 1_766_900_000_000;
+      for (let i = 1; i <= 4; i++) {
+        await h.env.DB.prepare(
+          `INSERT INTO alert_channels (id, name, type, url, is_enabled, created_at, updated_at)
+           VALUES (?, ?, 'generic', ?, 1, 1, 1)`,
+        )
+          .bind(`ch-${i}`, `Hook ${i}`, `https://hooks.example.com/ch-${i}`)
+          .run();
+      }
+      for (let i = 1; i <= 3; i++) {
+        await h.env.DB.prepare(
+          `INSERT INTO monitors
+           (id, name, type, url, method, expected_status, timeout_ms, interval_sec, grace_sec,
+            failure_threshold, consecutive_failures, recovery_threshold, consecutive_successes,
+            check_ssl, is_public, is_paused, status, created_at, updated_at)
+           VALUES (?, ?, 'http', ?, 'GET', 200, 5000, 60, 60, 1, 0, 1, 0, 0, 1, 0, 'up', ?, ?)`,
+        )
+          .bind(`burst-${i}`, `Burst ${i}`, `https://burst-${i}.example.com/health`, now - 120_000, now - 120_000)
+          .run();
+      }
+
+      let webhookCalls = 0;
+      const mockFetch: typeof fetch = async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith("https://hooks.example.com/")) {
+          webhookCalls++;
+          return new Response("ok", { status: 200 });
+        }
+        return new Response("err", { status: 503 });
+      };
+
+      // 3 monitors x 4 channels = 12 deliveries; cron caps inline webhook dispatches to 10
+      await runCronCycle(h.env, now, mockFetch);
+      expect(webhookCalls).toBe(10);
+
+      let counts = await h.env.DB.prepare(
+        `SELECT status, COUNT(*) AS n FROM alert_deliveries GROUP BY status`,
+      ).all<{ status: string; n: number }>();
+      const byStatus1 = Object.fromEntries(counts.results.map((r) => [r.status, r.n]));
+      expect(byStatus1).toEqual({ sent: 10, pending: 2 });
+
+      // Next cron cycle drains the 2 deferred pending deliveries without duplicating sent ones
+      await runCronCycle(h.env, now + 65_000, mockFetch);
+      expect(webhookCalls).toBe(12);
+
+      counts = await h.env.DB.prepare(
+        `SELECT status, COUNT(*) AS n FROM alert_deliveries GROUP BY status`,
+      ).all<{ status: string; n: number }>();
+      const byStatus2 = Object.fromEntries(counts.results.map((r) => [r.status, r.n]));
+      expect(byStatus2).toEqual({ sent: 12 });
+    } finally {
+      h.close();
+    }
+  });
+});

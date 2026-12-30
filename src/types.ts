@@ -47,6 +47,8 @@ export interface MonitorRow {
   grace_sec: number;
   failure_threshold?: number;
   consecutive_failures?: number;
+  recovery_threshold?: number;
+  consecutive_successes?: number;
   last_down_alert_at?: number | null;
   silenced_until?: number | null;
   ping_token: string | null;

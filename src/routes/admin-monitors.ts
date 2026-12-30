@@ -4,7 +4,7 @@ import { recordAudit } from "../audit.js";
 import { invalidateStatusCache } from "../cache.js";
 import { checkSingleMonitor, getMinIntervalSec, runCronCycle } from "../checker.js";
 import { encryptMonitorHeaders } from "../crypto.js";
-import { DAY_MS } from "../domain/monitor-policy.js";
+import { clampThreshold, DAY_MS } from "../domain/monitor-policy.js";
 import { parsePagination } from "../middleware/auth.js";
 import {
   generateToken,
@@ -114,7 +114,8 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
   const expectedStatus = Math.min(Math.max(Number(body.expected_status ?? 200), 100), 599);
   const intervalSec = Math.min(Math.max(Number(body.interval_sec ?? 60), minInterval), 86400);
   const graceSec = Math.min(Math.max(Number(body.grace_sec ?? 60), 0), 86400);
-  const failureThreshold = Math.min(Math.max(Math.round(Number(body.failure_threshold ?? 2) || 2), 1), 10);
+  const failureThreshold = clampThreshold(body.failure_threshold, 2);
+  const recoveryThreshold = clampThreshold(body.recovery_threshold, 1);
   const isPublic = body.is_public === 0 || body.is_public === false ? 0 : 1;
   const checkSsl = type === "http" && body.check_ssl !== 0 && body.check_ssl !== false ? 1 : 0;
 
@@ -123,12 +124,12 @@ adminMonitorRoutes.post("/api/admin/monitors", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO monitors
-     (id, name, type, url, method, expected_status, expected_body, request_headers, timeout_ms, interval_sec, grace_sec, failure_threshold, consecutive_failures, ping_token, check_ssl, is_public, is_paused, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'GET', ?, ?, ?, 8000, ?, ?, ?, 0, ?, ?, ?, 0, 'pending', ?, ?)`,
+     (id, name, type, url, method, expected_status, expected_body, request_headers, timeout_ms, interval_sec, grace_sec, failure_threshold, consecutive_failures, recovery_threshold, consecutive_successes, ping_token, check_ssl, is_public, is_paused, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'GET', ?, ?, ?, 8000, ?, ?, ?, 0, ?, 0, ?, ?, ?, 0, 'pending', ?, ?)`,
   )
     .bind(
       id, name, type, url, expectedStatus, expectedBody, requestHeadersStored,
-      intervalSec, graceSec, failureThreshold, pingToken, checkSsl, isPublic, now, now,
+      intervalSec, graceSec, failureThreshold, recoveryThreshold, pingToken, checkSsl, isPublic, now, now,
     )
     .run();
 
@@ -188,7 +189,11 @@ adminMonitorRoutes.patch("/api/admin/monitors/:id", async (c) => {
   }
   if (body.failure_threshold !== undefined) {
     sets.push("failure_threshold = ?");
-    params.push(Math.min(Math.max(Math.round(Number(body.failure_threshold ?? 2) || 2), 1), 10));
+    params.push(clampThreshold(body.failure_threshold, 2));
+  }
+  if (body.recovery_threshold !== undefined) {
+    sets.push("recovery_threshold = ?");
+    params.push(clampThreshold(body.recovery_threshold, 1));
   }
   if (body.is_public !== undefined) {
     sets.push("is_public = ?");

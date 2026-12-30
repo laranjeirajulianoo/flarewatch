@@ -230,6 +230,7 @@ export function renderAdminCoreScript(icons: AdminScriptIcons, messages: Message
       form.elements.interval_sec.value = String(m.interval_sec ?? 60);
       form.elements.grace_sec.value = String(m.grace_sec ?? 60);
       form.elements.failure_threshold.value = String(m.failure_threshold ?? 2);
+      form.elements.recovery_threshold.value = String(m.recovery_threshold ?? 1);
       form.elements.expected_body.value = m.expected_body || '';
       form.elements.is_public.checked = m.is_public !== 0;
       form.elements.check_ssl.checked = m.check_ssl !== 0;
@@ -242,7 +243,9 @@ export function renderAdminCoreScript(icons: AdminScriptIcons, messages: Message
         : L.headersEncryptedHint;
       document.getElementById('clearHeadersWrap').classList.toggle('hidden', !hasHeaders);
       document.getElementById('clearHeadersInput').checked = false;
-      document.getElementById('advancedHttpWrap').open = Boolean(m.expected_body || hasHeaders || (m.failure_threshold && m.failure_threshold !== 2));
+      document.getElementById('advancedHttpWrap').open = Boolean(
+        m.expected_body || hasHeaders || (m.failure_threshold && m.failure_threshold !== 2) || (m.recovery_threshold && m.recovery_threshold !== 1)
+      );
       syncType();
       document.getElementById('drawerBackdrop').classList.add('open');
     };

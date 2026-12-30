@@ -112,6 +112,7 @@ export const ptBR = {
   sslAlertCheck: "Alertar quando o SSL expirar em ≤ 14 dias",
   advancedHttp: "Opções avançadas de HTTP",
   failureThreshold: "Falhas consecutivas antes do alerta",
+  recoveryThreshold: "Sucessos consecutivos para recuperar",
   expectedKeyword: "Palavra-chave esperada na resposta (opcional)",
   customHeaders: "Headers personalizados da requisição (opcional)",
   editRaw: "Editar bruto",
