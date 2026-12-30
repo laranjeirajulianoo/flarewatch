@@ -259,7 +259,7 @@
               </div>
               <h3>SSL Certificate Alerts</h3>
             </div>
-            <p>Tracks HTTPS certificate expiry via CT logs (cached 24h per domain) and alerts before certificates expire.</p>
+            <p>Tracks HTTPS certificate expiry — via live TLS peer handshake in Node.js/Docker mode, or public CT logs on Cloudflare Workers — and alerts before certificates expire.</p>
           </article>
           <article class="feature-item">
             <div class="feature-head">
@@ -268,7 +268,7 @@
               </div>
               <h3>Live Web Admin UI (<code class="mono">/admin</code>)</h3>
             </div>
-            <p>Create/edit public or private monitors without losing history, inspect detailed per-monitor metrics (<code class="mono">24h</code>/<code class="mono">7d</code>/<code class="mono">30d</code> uptime strips, <code class="mono">Avg/P50/P95/P99</code> latency charts, MTTR, and raw unsanitized check logs), configure Discord, Slack, Telegram, ntfy.sh, or generic webhooks, customize branding/themes, and copy embeddable SVG status badges (<code class="mono">/badge/:id.svg</code>) with zero redeploys.</p>
+            <p>Create/edit public or private monitors without losing history, silence alerts during planned maintenance, inspect detailed per-monitor metrics (<code class="mono">24h</code>/<code class="mono">7d</code>/<code class="mono">30d</code> uptime strips, <code class="mono">Avg/P50/P95/P99</code> latency charts, MTTR, and raw unsanitized check logs), configure Discord, Slack, Telegram, ntfy.sh, or generic webhooks (with a persisted retry queue and delivery log), customize branding/themes, and copy embeddable SVG status badges (<code class="mono">/badge/:id.svg</code>) with zero redeploys.</p>
           </article>
           <article class="feature-item">
             <div class="feature-head">
@@ -286,7 +286,7 @@
               </div>
               <h3>Portable &amp; Free-Tier Safe</h3>
             </div>
-            <p>Bounded cron concurrency, 5s status micro-cache with single-flight coalescing, covering SQLite/D1 indexes, and a ~128 KB minified Node bundle.</p>
+            <p>Bounded cron concurrency, 5s status micro-cache with single-flight coalescing, covering SQLite/D1 indexes, and a small minified Node bundle.</p>
           </article>
           <!-- SYNC:FEATURES:END -->
         </div>

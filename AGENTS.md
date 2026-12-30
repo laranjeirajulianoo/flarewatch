@@ -13,7 +13,7 @@ This file is the **L0 entry catalog** (Interpretable Context Methodology). Keep 
 | Architecture, layers, runtime constraints, or new modules | [`docs/architecture/CONTEXT.md`](docs/architecture/CONTEXT.md) |
 | Clean Code, design patterns, error handling, or testing rules | [`docs/architecture/standards.md`](docs/architecture/standards.md) |
 | Splitting monoliths (`checker.ts`, routes, UI) or phased refactor | [`docs/architecture/refactor-plan.md`](docs/architecture/refactor-plan.md) |
-| Recording or reviewing architectural decisions (ADRs) | [`docs/adr/0001-layered-architecture-and-icm.md`](docs/adr/0001-layered-architecture-and-icm.md) · [`docs/adr/TEMPLATE.md`](docs/adr/TEMPLATE.md) |
+| Recording or reviewing architectural decisions (ADRs) | [`docs/adr/0004-layered-architecture-and-icm.md`](docs/adr/0004-layered-architecture-and-icm.md) · [`docs/adr/TEMPLATE.md`](docs/adr/TEMPLATE.md) |
 
 ## Deterministic Verification (Mandatory Before Finishing)
 

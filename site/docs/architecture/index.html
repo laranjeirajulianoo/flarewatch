@@ -233,6 +233,52 @@ pnpm run ui:audit     # Playwright + axe-core WCAG 2.1 AA + 4-viewport zero-over
 
 <ul class="doc-list"><li><strong>Positive:</strong> Zero runtime I/O for built-in themes, safe user customization without redeploys, and guaranteed legibility across light, dark, and custom palettes.</li>
 <li><strong>Trade-off:</strong> Adding a new bundled preset requires running <code class="mono">pnpm run build:themes</code> (automated in all build/test scripts).</li></ul>
+
+<hr class="doc-hr" />
+
+<h3 id="adr-0004-adopt-layered-architecture-deterministic-guardrails-and-icm">ADR-0004: Adopt Layered Architecture, Deterministic Guardrails, and ICM</h3>
+
+<ul class="doc-list"><li><strong>Status:</strong> Accepted</li>
+<li><strong>Date:</strong> 2026-12-27</li></ul>
+
+<h4 id="context-4">Context</h4>
+
+<p>Toudai is primarily authored and maintained with AI coding agents across multiple sessions. Without explicit architectural boundaries, file-size budgets, and scoped context catalogs, modules tend to accumulate mixed responsibilities (e.g., <code class="mono">src/checker.ts</code> reaching 880 lines and route handlers mixing validation, SQL, and domain calculations), and agents risk loading stale or noisy context.</p>
+
+<h4 id="decision-4">Decision</h4>
+
+<ol class="doc-list"><li><strong>Adopt ICM (Interpretable Context Methodology)</strong> using three lightweight primitives:
+<ul><li><strong>Catalogs:</strong> <code class="mono">AGENTS.md</code> (L0 routing table) and <code class="mono">docs/architecture/CONTEXT.md</code> (L1 architecture map) pointing to focused L2 documents.</li><li><strong>Shelf:</strong> <code class="mono">docs/adr/</code> for immutable architecture decision records copied from <code class="mono">docs/adr/TEMPLATE.md</code>.</li><li><strong>Phased Sequence:</strong> <code class="mono">docs/architecture/refactor-plan.md</code> guiding incremental refactoring without breaking production.</li></ul></li>
+<li><strong>Adopt Hexagonal / Layered Architecture</strong> (<code class="mono">interfaces → application → domain ← infrastructure</code>) with zero-overhead TypeScript patterns (Ports &amp; Adapters, Repository, Strategy, <code class="mono">Result&lt;T, E&gt;</code>).</li>
+<li><strong>Enforce guardrails deterministically in <code class="mono">pnpm run verify</code>:</strong>
+<ul><li><code class="mono">scripts/arch-guard.mjs</code>: 350-line cap on new <code class="mono">src/</code> files, non-growing ratchet on legacy oversized files, zero <code class="mono">.skip</code>/<code class="mono">.only</code>/<code class="mono">@ts-ignore</code>, and ICM catalog link validation (walk-test).</li><li><code class="mono">.dependency-cruiser.cjs</code>: unidirectional layer rules for both legacy and new directories.</li><li><code class="mono">biome.json</code>: strict linting with zero <code class="mono">any</code> and cognitive-complexity guardrails.</li></ul></li></ol>
+
+<h4 id="consequences-4">Consequences</h4>
+
+<ul class="doc-list"><li><strong>Positive:</strong> AI agents orient deterministically from <code class="mono">AGENTS.md</code> (L0) with minimal token waste, regressions in file size or layer boundaries fail CI immediately, and runtime performance on Cloudflare Workers stays unchanged.</li>
+<li><strong>Trade-offs:</strong> Legacy oversized files must be refactored incrementally in Phases 1–3; new features touching legacy files must extract new logic into clean modules rather than expanding ratcheted files.</li>
+<li><strong>Enforcement:</strong> <code class="mono">pnpm run verify</code> (<code class="mono">typecheck</code>, <code class="mono">lint</code>, <code class="mono">arch:check</code>, <code class="mono">arch:guard</code>, <code class="mono">deadcode</code>, <code class="mono">test</code>).</li></ul>
+
+<hr class="doc-hr" />
+
+<h3 id="adr-nnnn-short-decision-title">ADR-NNNN: &lt;Short Decision Title&gt;</h3>
+
+<ul class="doc-list"><li><strong>Status:</strong> Proposed | Accepted | Superseded by ADR-XXXX</li>
+<li><strong>Date:</strong> YYYY-MM-DD</li></ul>
+
+<h4 id="context-5">Context</h4>
+
+<p>What architectural, security, or performance problem are we solving?</p>
+
+<h4 id="decision-5">Decision</h4>
+
+<p>What concrete rule, pattern, or structure are we adopting?</p>
+
+<h4 id="consequences-5">Consequences</h4>
+
+<ul class="doc-list"><li><strong>Positive:</strong> What becomes safer, clearer, or easier to maintain?</li>
+<li><strong>Trade-offs:</strong> What constraints or migration work does this introduce?</li>
+<li><strong>Enforcement:</strong> How is this verified automatically (linter, <code class="mono">depcruise</code>, <code class="mono">arch-guard</code>, tests)?</li></ul>
         </div>
         <nav class="doc-pager" aria-label="Adjacent guides">
       <a class="doc-pager-link" href="../theming/"><span class="doc-pager-dir">← Previous</span><strong>Theming &amp; Branding</strong></a>
@@ -250,6 +296,8 @@ pnpm run ui:audit     # Playwright + axe-core WCAG 2.1 AA + 4-viewport zero-over
 <a class="doc-toc-link sub" href="#adr-0001-edge-native-typescript-runtime-with-portable-nodejs-adapter">ADR-0001: Edge-Native TypeScript Runtime with Portable Node.js Adapter</a>
 <a class="doc-toc-link sub" href="#adr-0002-layered-admin-authentication-hmac-sessions-rate-limit-optional-zero-trust-sso">ADR-0002: Layered Admin Authentication (HMAC Sessions, Rate Limit, Optional Zero Trust SSO)</a>
 <a class="doc-toc-link sub" href="#adr-0003-build-time-theme-presets-runtime-d1-custom-themes">ADR-0003: Build-Time Theme Presets + Runtime D1 Custom Themes</a>
+<a class="doc-toc-link sub" href="#adr-0004-adopt-layered-architecture-deterministic-guardrails-and-icm">ADR-0004: Adopt Layered Architecture, Deterministic Guardrails, and ICM</a>
+<a class="doc-toc-link sub" href="#adr-nnnn-short-decision-title">ADR-NNNN: &lt;Short Decision Title&gt;</a>
         </nav>
       </aside>
     </div>

@@ -239,9 +239,24 @@ RestartSec=5
 WantedBy=multi-user.target</code></pre>
           </div>
 
-<h2 id="option-c-docker-compose-hardened-self-hosted">Option C: Docker Compose (Hardened Self-Hosted)</h2>
+<h2 id="option-c-docker-docker-compose-hardened-self-hosted">Option C: Docker / Docker Compose (Hardened Self-Hosted)</h2>
 
-<p>The container image runs on Node.js Alpine LTS as non-root <code class="mono">USER node</code> with <code class="mono">read_only</code> rootfs and a built-in <code class="mono">HEALTHCHECK</code>:</p>
+<p>Prebuilt multi-arch images (<code class="mono">linux/amd64</code> and <code class="mono">linux/arm64</code>) are published to GitHub Container Registry on every <code class="mono">main</code> update and <code class="mono">v*</code> release. The container runs on Node.js Alpine as non-root <code class="mono">USER node</code> with a built-in <code class="mono">HEALTHCHECK</code>:</p>
+
+<div class="doc-code-block">
+            <div class="doc-code-bar">
+              <span class="mono">bash</span>
+              <button type="button" class="btn doc-copy-btn" data-copy-code>Copy</button>
+            </div>
+            <pre tabindex="0"><code class="mono">docker run -d --name toudai --restart unless-stopped \
+  -p 8787:8787 \
+  -v toudai_data:/data \
+  -e ADMIN_TOKEN=&quot;$(openssl rand -base64 36)&quot; \
+  --read-only --tmpfs /tmp --security-opt no-new-privileges:true \
+  ghcr.io/laranjeirajulianoo/toudai:latest</code></pre>
+          </div>
+
+<p>Or build locally with Docker Compose:</p>
 
 <div class="doc-code-block">
             <div class="doc-code-bar">
@@ -283,9 +298,60 @@ WantedBy=multi-user.target</code></pre>
 }</code></pre>
           </div>
 
+<h2 id="peer-federation-zero-cost-multi-vantage-watchdog">Peer Federation (Zero-Cost Multi-Vantage &amp; Watchdog)</h2>
+
+<p>Run two independent Toudai instances (for example, <strong>Cloudflare Workers</strong> + <strong>Docker on a homelab or separate VPS</strong>) to eliminate single-point-of-failure blind spots with zero extra infrastructure:</p>
+
+<ol class="doc-list"><li><strong>Mutual watchdog (<code class="mono">PEER_HEARTBEAT_URL</code>):</strong> Create a Heartbeat monitor on Instance B and set <code class="mono">PEER_HEARTBEAT_URL=https://instance-b.example.com/api/ping/&lt;TOKEN&gt;</code> on Instance A (and vice versa). Each cron cycle pings the peer; if Cloudflare or your VPS goes down completely, the surviving instance alerts you.</li>
+<li><strong>Quorum down-verification (<code class="mono">PEER_VERIFY_URL</code> + <code class="mono">PEER_VERIFY_TOKEN</code>):</strong> Set the same high-entropy <code class="mono">PEER_VERIFY_TOKEN</code> on both instances and point each instance's <code class="mono">PEER_VERIFY_URL</code> to the other's <code class="mono">https://&lt;peer&gt;/api/peer/probe</code>. Before opening a <code class="mono">DOWN</code> incident, Toudai asks the peer to probe the target URL:
+<ul><li>If the peer reports <code class="mono">UP</code>, the alert is suppressed and logged as <code class="mono">Regional failure (peer reports UP)</code>.</li><li>If the peer confirms <code class="mono">DOWN</code> — or is unreachable/times out — Toudai fails open and alerts normally.</li></ul></li></ol>
+
+<p>Both features are 100% opt-in; when <code class="mono">PEER_VERIFY_TOKEN</code> is unset, <code class="mono">POST /api/peer/probe</code> returns <code class="mono">404</code>.</p>
+
 <h2 id="environment-variables-reference">Environment Variables Reference</h2>
 
-<div class="md-table-wrap" tabindex="0"><table class="doc-table"><thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code class="mono">ADMIN_TOKEN</code></td><td><em>(required)</em></td><td>High-entropy secret used for <code class="mono">/admin</code> login and <code class="mono">Bearer</code> API auth</td></tr><tr><td><code class="mono">ENCRYPTION_KEY</code></td><td>falls back to <code class="mono">ADMIN_TOKEN</code></td><td>Dedicated secret for AES-256-GCM encryption of custom monitor headers</td></tr><tr><td><code class="mono">ENCRYPTION_KEY_PREVIOUS</code></td><td><em>(unset)</em></td><td>Previous encryption key accepted during zero-downtime key rotation</td></tr><tr><td><code class="mono">CF_ACCESS_TEAM_DOMAIN</code></td><td><em>(unset)</em></td><td>Cloudflare Zero Trust team domain for RS256 JWT SSO</td></tr><tr><td><code class="mono">CF_ACCESS_AUD</code></td><td><em>(unset)</em></td><td>Cloudflare Access Application Audience (AUD) tag</td></tr><tr><td><code class="mono">SITE_TITLE</code></td><td><code class="mono">Toudai Status</code></td><td>Default status page title (overridable live in <code class="mono">/admin → Appearance</code>)</td></tr><tr><td><code class="mono">HIDE_ADMIN_LINK</code></td><td><code class="mono">0</code></td><td>Set to <code class="mono">1</code> to hide the <code class="mono">/admin</code> icon on the public status page</td></tr><tr><td><code class="mono">MAX_CHECKS_PER_CRON</code></td><td><code class="mono">25</code></td><td>Max due HTTP monitors checked per cron run (<code class="mono">1–40</code>, free-tier safe)</td></tr><tr><td><code class="mono">SSL_WARN_DAYS</code></td><td><code class="mono">14</code></td><td>Days before certificate expiry to trigger an <code class="mono">ssl_expiring</code> alert</td></tr><tr><td><code class="mono">HISTORY_RETENTION_DAYS</code></td><td><code class="mono">30</code></td><td>Days of <code class="mono">check_logs</code> kept before automatic cron pruning</td></tr><tr><td><code class="mono">INCIDENT_RETENTION_DAYS</code></td><td><code class="mono">90</code></td><td>Days of resolved <code class="mono">incidents</code> kept before automatic pruning</td></tr><tr><td><code class="mono">PORT</code> / <code class="mono">HOST</code> / <code class="mono">DB_PATH</code></td><td><code class="mono">8787</code> / <code class="mono">0.0.0.0</code> / <code class="mono">./data/toudai.sqlite</code></td><td>Node.js &amp; Docker standalone server settings</td></tr></tbody></table></div>
+<div class="md-table-wrap" tabindex="0"><table class="doc-table"><thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code class="mono">ADMIN_TOKEN</code></td><td><em>(required)</em></td><td>High-entropy secret used for <code class="mono">/admin</code> login and <code class="mono">Bearer</code> API auth</td></tr><tr><td><code class="mono">ENCRYPTION_KEY</code></td><td>falls back to <code class="mono">ADMIN_TOKEN</code></td><td>Dedicated secret for AES-256-GCM encryption of custom monitor headers</td></tr><tr><td><code class="mono">ENCRYPTION_KEY_PREVIOUS</code></td><td><em>(unset)</em></td><td>Previous encryption key accepted during zero-downtime key rotation</td></tr><tr><td><code class="mono">CF_ACCESS_TEAM_DOMAIN</code></td><td><em>(unset)</em></td><td>Cloudflare Zero Trust team domain for RS256 JWT SSO</td></tr><tr><td><code class="mono">CF_ACCESS_AUD</code></td><td><em>(unset)</em></td><td>Cloudflare Access Application Audience (AUD) tag</td></tr><tr><td><code class="mono">SITE_TITLE</code></td><td><code class="mono">Toudai Status</code></td><td>Default status page title (overridable live in <code class="mono">/admin → Appearance</code>)</td></tr><tr><td><code class="mono">HIDE_ADMIN_LINK</code></td><td><code class="mono">0</code></td><td>Set to <code class="mono">1</code> to hide the <code class="mono">/admin</code> icon on the public status page</td></tr><tr><td><code class="mono">MAX_CHECKS_PER_CRON</code></td><td><code class="mono">25</code></td><td>Max due HTTP monitors checked per cron run (<code class="mono">1–40</code>, free-tier safe)</td></tr><tr><td><code class="mono">SSL_WARN_DAYS</code></td><td><code class="mono">14</code></td><td>Days before certificate expiry to trigger an <code class="mono">ssl_expiring</code> alert</td></tr><tr><td><code class="mono">HISTORY_RETENTION_DAYS</code></td><td><code class="mono">30</code></td><td>Days of <code class="mono">check_logs</code> kept before automatic cron pruning</td></tr><tr><td><code class="mono">INCIDENT_RETENTION_DAYS</code></td><td><code class="mono">90</code></td><td>Days of resolved <code class="mono">incidents</code> kept before automatic pruning</td></tr><tr><td><code class="mono">ALERT_REPEAT_MINUTES</code></td><td><code class="mono">60</code></td><td>Minutes between <code class="mono">STILL DOWN</code> reminders (<code class="mono">0</code> disables)</td></tr><tr><td><code class="mono">COMPACT_LOG_INTERVAL_SEC</code></td><td><code class="mono">0</code> <em>(log all)</em></td><td>When set (<code class="mono">60–3600</code>), writes routine <code class="mono">UP</code> <code class="mono">check_logs</code> at most once per bucket to stretch D1 Free Tier writes</td></tr><tr><td><code class="mono">HEARTBEAT_REQUIRE_POST</code></td><td><code class="mono">0</code></td><td>Set to <code class="mono">1</code> to reject <code class="mono">GET</code>/<code class="mono">HEAD</code> heartbeat pings with <code class="mono">405</code>; <code class="mono">POST</code> only (token via path, <code class="mono">Authorization: Bearer</code>, or <code class="mono">X-Ping-Token</code> header)</td></tr><tr><td><code class="mono">LOCALE</code></td><td><code class="mono">en</code></td><td>UI language for the admin and public status page: <code class="mono">en</code>, <code class="mono">pt-BR</code> or <code class="mono">es</code> (see <a href="#adding-a-language">Adding a language</a>); unknown values fall back to English</td></tr><tr><td><code class="mono">PEER_HEARTBEAT_URL</code></td><td><em>(unset)</em></td><td>Optional peer <code class="mono">/api/ping/:token</code> URL pinged at the end of every cron cycle</td></tr><tr><td><code class="mono">PEER_VERIFY_URL</code></td><td><em>(unset)</em></td><td>Optional peer <code class="mono">/api/peer/probe</code> URL queried before declaring a monitor <code class="mono">DOWN</code></td></tr><tr><td><code class="mono">PEER_VERIFY_TOKEN</code></td><td><em>(unset)</em></td><td>Shared Bearer secret enabling <code class="mono">POST /api/peer/probe</code> and peer down-verification</td></tr><tr><td><code class="mono">PORT</code> / <code class="mono">HOST</code> / <code class="mono">DB_PATH</code></td><td><code class="mono">8787</code> / <code class="mono">0.0.0.0</code> / <code class="mono">./data/toudai.sqlite</code></td><td>Node.js &amp; Docker standalone server settings</td></tr></tbody></table></div>
+
+<h2 id="heartbeat-ping-forms">Heartbeat ping forms</h2>
+
+<p>A heartbeat monitor accepts its token in three forms:</p>
+
+<div class="doc-code-block">
+            <div class="doc-code-bar">
+              <span class="mono">bash</span>
+              <button type="button" class="btn doc-copy-btn" data-copy-code>Copy</button>
+            </div>
+            <pre tabindex="0"><code class="mono"># Path form (simplest; token appears in proxy/access logs)
+curl -fsS -m 10 https://status.example.com/api/ping/&lt;TOKEN&gt;
+
+# Header form (token stays out of URLs and logs) — preferred
+curl -fsS -m 10 -X POST https://status.example.com/api/ping -H &quot;X-Ping-Token: &lt;TOKEN&gt;&quot;
+curl -fsS -m 10 -X POST https://status.example.com/api/ping -H &quot;Authorization: Bearer &lt;TOKEN&gt;&quot;</code></pre>
+          </div>
+
+<p>By default <code class="mono">GET</code>/<code class="mono">HEAD</code> pings work for compatibility with simple cron setups. Set <code class="mono">HEARTBEAT_REQUIRE_POST=1</code> to reject them with <code class="mono">405</code>, so link previews, scanners or browser prefetches cannot fake a job run.</p>
+
+<h2 id="structured-logs-audit-trail">Structured logs &amp; audit trail</h2>
+
+<p>The check cycle emits single-line JSON logs to stdout (Workers Logs / <code class="mono">wrangler tail</code> on Cloudflare, container stdout on Docker): <code class="mono">check_cycle_start</code>, <code class="mono">check_cycle_finish</code> (with counts and <code class="mono">duration_ms</code>), <code class="mono">monitor_transition</code>, <code class="mono">alert_dispatch</code> and <code class="mono">alert_queue_retry</code>. Successful checks are not logged.</p>
+
+<p>Admin mutations (monitor/channel create, update, pause, silence, delete, config import, delivery retry) are recorded in the <code class="mono">audit_log</code> table and readable at <code class="mono">GET /api/admin/audit-log</code> (admin auth, paginated). Entries hold action, target and a minimal secret-free detail — never tokens or webhook URLs — and are pruned with the incident retention window.</p>
+
+<h2 id="adding-a-language">Adding a language</h2>
+
+<p>The UI language is selected with the <code class="mono">LOCALE</code> variable (<code class="mono">en</code> by default; <code class="mono">pt-BR</code> and <code class="mono">es</code> ship built in). Values are matched case-insensitively, <code class="mono">_</code> counts as <code class="mono">-</code>, and a bare or unregistered-region language resolves to the registered locale for that language when there is exactly one (<code class="mono">pt</code> → <code class="mono">pt-BR</code>, <code class="mono">es-ES</code> → <code class="mono">es</code>). Anything unknown falls back to English.</p>
+
+<p>Locales live in <code class="mono">src/i18n/</code>, one dictionary module per language, registered in <code class="mono">src/i18n/index.ts</code>. English (<code class="mono">src/i18n/en.ts</code>) is the source dictionary: its keys define the message contract. To add a language:</p>
+
+<ol class="doc-list"><li>Create <code class="mono">src/i18n/&lt;code&gt;.ts</code> exporting a dictionary typed
+<br /><code class="mono">satisfies PartialMessages</code> (import the type from <code class="mono">./en.js</code>). Translate
+<br />as many keys as you can — omitted keys automatically fall back to
+<br />English, and unknown keys are a type error. Keep <code class="mono">{placeholder}</code> tokens
+<br />intact; they are filled in at render time.</li>
+<li>Register it in <code class="mono">localeRegistry</code> in <code class="mono">src/i18n/index.ts</code> with a display
+<br />label, e.g. <code class="mono">fr: { label: &quot;Français&quot;, messages: fr }</code>.</li></ol>
+
+<p>That is all: the <code class="mono">Locale</code> type, <code class="mono">resolveLocale</code> validation and both pages (admin and public status) pick the new language up from the registry, and <code class="mono">LOCALE=&lt;code&gt;</code> starts serving it.</p>
         </div>
         <nav class="doc-pager" aria-label="Adjacent guides">
       <a class="doc-pager-link" href="../monitoring/"><span class="doc-pager-dir">← Previous</span><strong>Monitoring &amp; Metrics</strong></a>
@@ -303,10 +369,14 @@ WantedBy=multi-user.target</code></pre>
 <a class="doc-toc-link sub" href="#upgrading-an-existing-deployment">Upgrading an existing deployment</a>
 <a class="doc-toc-link" href="#option-b-standalone-nodejs-22-zero-external-database">Option B: Standalone Node.js 22+ (Zero External Database)</a>
 <a class="doc-toc-link sub" href="#running-as-a-systemd-service">Running as a systemd service</a>
-<a class="doc-toc-link" href="#option-c-docker-compose-hardened-self-hosted">Option C: Docker Compose (Hardened Self-Hosted)</a>
+<a class="doc-toc-link" href="#option-c-docker-docker-compose-hardened-self-hosted">Option C: Docker / Docker Compose (Hardened Self-Hosted)</a>
 <a class="doc-toc-link sub" href="#reverse-proxy-with-caddy-automatic-https">Reverse proxy with Caddy (automatic HTTPS)</a>
 <a class="doc-toc-link sub" href="#reverse-proxy-with-nginx">Reverse proxy with Nginx</a>
+<a class="doc-toc-link" href="#peer-federation-zero-cost-multi-vantage-watchdog">Peer Federation (Zero-Cost Multi-Vantage &amp; Watchdog)</a>
 <a class="doc-toc-link" href="#environment-variables-reference">Environment Variables Reference</a>
+<a class="doc-toc-link" href="#heartbeat-ping-forms">Heartbeat ping forms</a>
+<a class="doc-toc-link" href="#structured-logs-audit-trail">Structured logs &amp; audit trail</a>
+<a class="doc-toc-link" href="#adding-a-language">Adding a language</a>
         </nav>
       </aside>
     </div>

@@ -1,4 +1,4 @@
-# ADR-0001: Adopt Layered Architecture, Deterministic Guardrails, and ICM
+# ADR-0004: Adopt Layered Architecture, Deterministic Guardrails, and ICM
 
 - **Status:** Accepted
 - **Date:** 2026-12-27

@@ -213,7 +213,10 @@ sudo systemctl enable --now toudai-heartbeat.timer</code></pre>
 
 <h2 id="4-ssl-certificate-expiry-alerts">4. SSL Certificate Expiry Alerts</h2>
 
-<p>Enable <strong>Alert when SSL expires in ≤ 14 days</strong> on any <code class="mono">https://</code> monitor. Toudai checks certificate expiry via public Certificate Transparency logs (CertSpotter primary, <code class="mono">crt.sh</code> fallback, cached 24h per domain with non-blocking failure handling) and fires an <code class="mono">ssl_expiring</code> alert once the threshold (<code class="mono">SSL_WARN_DAYS</code>) is crossed.</p>
+<p>Enable <strong>Alert when SSL expires in ≤ 14 days</strong> on any <code class="mono">https://</code> monitor. Toudai checks certificate expiry (cached 24h per domain, 15m retry on transient failure) and fires an <code class="mono">ssl_expiring</code> alert once the threshold (<code class="mono">SSL_WARN_DAYS</code>) is crossed.</p>
+
+<ul class="doc-list"><li><strong>Node.js / Docker mode (live TLS handshake):</strong> Toudai opens a direct TLS connection to the target host/port and reads the <code class="mono">notAfter</code> date of the certificate <strong>actually presented by the server</strong>. This detects misconfigured servers still serving an old or expired certificate even after a renewal has been issued.</li>
+<li><strong>Cloudflare Workers mode (CT logs — known limitation):</strong> Cloudflare Workers cannot inspect raw TLS peer certificates from outbound connections, so Workers mode queries public Certificate Transparency logs (CertSpotter primary, <code class="mono">crt.sh</code> fallback) and takes the latest issued certificate's <code class="mono">not_after</code>. That measures <strong>what was issued</strong>, not necessarily <strong>what the server is currently presenting</strong> (if a new cert was issued but not yet installed/reloaded on the server, Workers mode will report the newer expiry).</li></ul>
 
 <h2 id="5-multi-channel-alerts-embeddable-svg-badges">5. Multi-Channel Alerts &amp; Embeddable SVG Badges</h2>
 
@@ -227,6 +230,97 @@ sudo systemctl enable --now toudai-heartbeat.timer</code></pre>
             </div>
             <pre tabindex="0"><code class="mono">![API Status](https://status.example.com/badge/&lt;MONITOR_ID&gt;.svg)</code></pre>
           </div>
+
+<h2 id="6-nightly-database-backup-heartbeat-pgdump-restic">6. Nightly Database Backup Heartbeat (<code class="mono">pg_dump</code> + <code class="mono">restic</code>)</h2>
+
+<p>Catch silent cron failures: create a <strong>Heartbeat</strong> monitor with <code class="mono">interval_sec: 86400</code> (24h) and <code class="mono">grace_sec: 3600</code> (1h), then run the backup script so Toudai only receives a ping when <strong>both</strong> the dump and offsite upload succeed:</p>
+
+<div class="doc-code-block">
+            <div class="doc-code-bar">
+              <span class="mono">bash</span>
+              <button type="button" class="btn doc-copy-btn" data-copy-code>Copy</button>
+            </div>
+            <pre tabindex="0"><code class="mono">#!/usr/bin/env bash
+set -euo pipefail
+
+BACKUP_FILE=&quot;/tmp/prod-$(date +%F).sql.gz&quot;
+trap 'rm -f &quot;$BACKUP_FILE&quot;' EXIT
+
+pg_dump &quot;$DATABASE_URL&quot; | gzip &gt; &quot;$BACKUP_FILE&quot;
+restic backup &quot;$BACKUP_FILE&quot; --tag postgres
+
+# Only pings on full success — if pg_dump or restic fails, Toudai alerts after 25h
+curl -fsS -m 10 &quot;https://status.example.com/api/ping/&lt;YOUR_TOKEN&gt;&quot; &gt; /dev/null</code></pre>
+          </div>
+
+<div class="doc-code-block">
+            <div class="doc-code-bar">
+              <span class="mono">cron</span>
+              <button type="button" class="btn doc-copy-btn" data-copy-code>Copy</button>
+            </div>
+            <pre tabindex="0"><code class="mono"># /etc/cron.d/postgres-backup
+0 3 * * * backup /usr/local/bin/backup-postgres.sh &gt;&gt; /var/log/pg-backup.log 2&gt;&amp;1</code></pre>
+          </div>
+
+<h2 id="7-homelab-proxmox-nas-behind-cgnat-zero-port-forwarding">7. Homelab / Proxmox / NAS Behind CGNAT (Zero Port Forwarding)</h2>
+
+<p>No public IP or open firewall ports needed: deploy Toudai on <strong>Cloudflare Workers Free Tier</strong> (using the Deploy to Cloudflare button in the README), create one <strong>Heartbeat</strong> monitor per host (<code class="mono">interval_sec: 300</code>, <code class="mono">grace_sec: 120</code>), and add a cron job on your Proxmox node, Raspberry Pi, or TrueNAS/Unraid box:</p>
+
+<div class="doc-code-block">
+            <div class="doc-code-bar">
+              <span class="mono">cron</span>
+              <button type="button" class="btn doc-copy-btn" data-copy-code>Copy</button>
+            </div>
+            <pre tabindex="0"><code class="mono"># Ping Toudai every 5 minutes over outbound HTTPS (works behind CGNAT/residential NAT)
+*/5 * * * * curl -fsS -m 10 &quot;https://status.example.com/api/ping/&lt;YOUR_TOKEN&gt;&quot; &gt; /dev/null</code></pre>
+          </div>
+
+<p>If your ISP drops, power goes out, or the box freezes, outbound pings stop and Toudai sends an alert from outside your home network.</p>
+
+<h2 id="8-agency-client-white-label-status-page">8. Agency / Client White-Label Status Page</h2>
+
+<p>Serve a clean, client-facing status page on <code class="mono">status.client.com</code> without exposing internal tooling:</p>
+
+<ol class="doc-list"><li>Set <code class="mono">SITE_TITLE=&quot;Acme Systems&quot;</code> and <code class="mono">HIDE_ADMIN_LINK=1</code> in your Worker/Docker environment variables so the <code class="mono">/admin</code> link is hidden from the public header.</li>
+<li>Under <strong>Admin → Appearance</strong>, upload the client's logo (WebP/PNG/JPEG — automatically updates both the header and favicon) and pick or paste a custom JSON brand theme.</li>
+<li>Mark customer-facing endpoints as <strong>Public</strong> (<code class="mono">is_public = 1</code>) and internal dependencies (Redis, staging APIs, internal webhooks) as <strong>Private</strong> (<code class="mono">is_public = 0</code>) so you still receive alerts and metrics without cluttering the public page.</li>
+<li>During planned client deploys, click <strong>Silence</strong> on the affected monitor for <code class="mono">15–60</code> minutes so alerts and incidents are suppressed unless the service is still down when the window closes.</li>
+<li>Embed a live status badge inside the client's README or docs:</li></ol>
+
+<div class="doc-code-block">
+            <div class="doc-code-bar">
+              <span class="mono">markdown</span>
+              <button type="button" class="btn doc-copy-btn" data-copy-code>Copy</button>
+            </div>
+            <pre tabindex="0"><code class="mono">![Acme API](https://status.client.com/badge/&lt;MONITOR_ID&gt;.svg)</code></pre>
+          </div>
+
+<h2 id="9-one-step-migration-from-uptime-kuma-or-upptime">9. One-Step Migration from Uptime Kuma or Upptime</h2>
+
+<p>Toudai's import endpoint (<code class="mono">POST /api/admin/config/import</code>) and the <strong>Admin → Appearance → Config Backup &amp; Portability → Import config</strong> button auto-detect <strong>Toudai JSON</strong>, <strong>Uptime Kuma backup JSON</strong>, and <strong>Upptime <code class="mono">.upptimerc.yml</code></strong>:</p>
+
+<ul class="doc-list"><li><strong>From Uptime Kuma:</strong> Export your backup JSON in Uptime Kuma (<strong>Settings → Backup → Download Backup</strong>), then upload it in Toudai Admin (or via <code class="mono">curl</code>). HTTP, keyword, JSON-query, and push (→ Heartbeat) monitors are migrated along with Discord, Slack, Telegram, ntfy, and generic webhook channels. Unsupported monitor/notification types are listed in the <code class="mono">skipped</code> array.</li>
+<li><strong>From Upptime:</strong> Upload your <code class="mono">.upptimerc.yml</code> directly (or pass <code class="mono">?format=upptime</code>). HTTP/HTTPS entries under <code class="mono">sites:</code> and <code class="mono">status-website.name</code> are imported; non-HTTP checks such as <code class="mono">tcp-ping</code> are reported in <code class="mono">skipped</code>.</li></ul>
+
+<div class="doc-code-block">
+            <div class="doc-code-bar">
+              <span class="mono">bash</span>
+              <button type="button" class="btn doc-copy-btn" data-copy-code>Copy</button>
+            </div>
+            <pre tabindex="0"><code class="mono"># Import Uptime Kuma backup JSON via API
+curl -fsS -X POST &quot;https://status.example.com/api/admin/config/import&quot; \
+  -H &quot;Authorization: Bearer $ADMIN_TOKEN&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  --data-binary @kuma-backup.json
+
+# Import Upptime .upptimerc.yml via API
+curl -fsS -X POST &quot;https://status.example.com/api/admin/config/import?format=upptime&quot; \
+  -H &quot;Authorization: Bearer $ADMIN_TOKEN&quot; \
+  -H &quot;Content-Type: text/plain; charset=utf-8&quot; \
+  --data-binary @.upptimerc.yml</code></pre>
+          </div>
+
+<blockquote class="doc-callout"><p><strong>Security note:</strong> Every imported monitor and alert channel URL goes through the exact same anti-SSRF validation and AES-256-GCM encryption as manually created monitors.</p></blockquote>
         </div>
         <nav class="doc-pager" aria-label="Adjacent guides">
       <span></span>
@@ -244,6 +338,10 @@ sudo systemctl enable --now toudai-heartbeat.timer</code></pre>
 <a class="doc-toc-link sub" href="#who-watches-the-watcher-vps-systemd-timer">&quot;Who Watches the Watcher?&quot; (VPS systemd Timer)</a>
 <a class="doc-toc-link" href="#4-ssl-certificate-expiry-alerts">4. SSL Certificate Expiry Alerts</a>
 <a class="doc-toc-link" href="#5-multi-channel-alerts-embeddable-svg-badges">5. Multi-Channel Alerts &amp; Embeddable SVG Badges</a>
+<a class="doc-toc-link" href="#6-nightly-database-backup-heartbeat-pgdump-restic">6. Nightly Database Backup Heartbeat (pg_dump + restic)</a>
+<a class="doc-toc-link" href="#7-homelab-proxmox-nas-behind-cgnat-zero-port-forwarding">7. Homelab / Proxmox / NAS Behind CGNAT (Zero Port Forwarding)</a>
+<a class="doc-toc-link" href="#8-agency-client-white-label-status-page">8. Agency / Client White-Label Status Page</a>
+<a class="doc-toc-link" href="#9-one-step-migration-from-uptime-kuma-or-upptime">9. One-Step Migration from Uptime Kuma or Upptime</a>
         </nav>
       </aside>
     </div>

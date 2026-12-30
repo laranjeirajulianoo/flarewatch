@@ -31,7 +31,7 @@ infrastructure (D1/SQLite repos, HTTP/TLS) ────┘ (implements domain/ap
 | :--- | :--- |
 | [`docs/architecture/standards.md`](standards.md) | Writing or reviewing any TypeScript code, design patterns, error handling, or tests |
 | [`docs/architecture/refactor-plan.md`](refactor-plan.md) | Splitting legacy monolithic files (`checker.ts`, routes) or planning the next refactor phase |
-| [`docs/adr/0001-layered-architecture-and-icm.md`](../adr/0001-layered-architecture-and-icm.md) | Understanding why these architecture boundaries and ICM conventions were chosen |
+| [`docs/adr/0004-layered-architecture-and-icm.md`](../adr/0004-layered-architecture-and-icm.md) | Understanding why these architecture boundaries and ICM conventions were chosen |
 | [`docs/adr/TEMPLATE.md`](../adr/TEMPLATE.md) | Recording any new architectural or cross-cutting decision |
 
 ## Automated Enforcement (`pnpm run verify`)
