@@ -7,6 +7,7 @@ import { TOUDAI_USER_AGENT } from "../version.js";
 const MAX_BODY_INSPECT_BYTES = 32 * 1024;
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const CF_CHALLENGE_STATUSES = new Set([403, 503]);
 const CROSS_ORIGIN_STRIP_HEADERS = new Set(["authorization", "cookie", "proxy-authorization"]);
 
 export interface HttpCheckResult {
@@ -14,6 +15,25 @@ export interface HttpCheckResult {
   statusCode: number | null;
   latencyMs: number;
   error: string | null;
+}
+
+async function cancelBody(res: Response | null): Promise<void> {
+  if (!res?.body) return;
+  try {
+    await res.body.cancel();
+  } catch {
+    // Ignore already-closed or errored streams during cleanup.
+  }
+}
+
+function isCloudflareChallenge(res: Response): boolean {
+  if (!CF_CHALLENGE_STATUSES.has(res.status)) return false;
+  const mitigated = res.headers.get("cf-mitigated");
+  if (!mitigated) return false;
+  return mitigated
+    .toLowerCase()
+    .split(",")
+    .some((part) => part.trim() === "challenge");
 }
 
 async function readBoundedBody(res: Response, maxBytes = MAX_BODY_INSPECT_BYTES): Promise<string> {
@@ -40,6 +60,9 @@ async function readBoundedBody(res: Response, maxBytes = MAX_BODY_INSPECT_BYTES)
     }
     out += decoder.decode();
     return out;
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
   } finally {
     reader.releaseLock();
   }
@@ -93,7 +116,7 @@ export async function performHttpCheck(
       const location = res.headers.get("location");
       if (!location) break;
 
-      await res.body?.cancel().catch(() => {});
+      await cancelBody(res);
 
       if (hops >= MAX_REDIRECTS) {
         return {
@@ -141,11 +164,15 @@ export async function performHttpCheck(
 
     const latencyMs = Date.now() - started;
     if (res.status !== expectedStatus) {
+      await cancelBody(res);
+      const error = isCloudflareChallenge(res)
+        ? `Cloudflare challenge (HTTP ${res.status}, cf-mitigated: challenge) — check Bot Fight Mode / WAF rules`
+        : `Expected HTTP ${expectedStatus}, got ${res.status}`;
       return {
         status: "down",
         statusCode: res.status,
         latencyMs,
-        error: `Expected HTTP ${expectedStatus}, got ${res.status}`,
+        error,
       };
     }
 
@@ -160,6 +187,8 @@ export async function performHttpCheck(
           error: "Response body did not contain expected keyword",
         };
       }
+    } else {
+      await cancelBody(res);
     }
 
     return {

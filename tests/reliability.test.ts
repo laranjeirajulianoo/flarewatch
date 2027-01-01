@@ -374,6 +374,98 @@ describe("SSRF-safe redirect following", () => {
   });
 });
 
+describe("HTTP prober body cancellation and Cloudflare challenge classification", () => {
+  function makeTrackedStream(chunks: Uint8Array[] = [new Uint8Array([111, 107])]) {
+    let canceled = false;
+    let pullCount = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pullCount < chunks.length) {
+          controller.enqueue(chunks[pullCount++]);
+        } else {
+          controller.close();
+        }
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    return { stream, wasCanceled: () => canceled, getPullCount: () => pullCount };
+  }
+
+  it("cancels the response body on UP checks when expected_body is not set", async () => {
+    const tracked = makeTrackedStream();
+    const res = await performHttpCheck(
+      makeHttpMonitor({ expected_body: null }),
+      async () => new Response(tracked.stream, { status: 200 }),
+    );
+    expect(res.status).toBe("up");
+    expect(res.statusCode).toBe(200);
+    expect(tracked.wasCanceled()).toBe(true);
+  });
+
+  it("cancels the response body on status mismatch", async () => {
+    const tracked = makeTrackedStream();
+    const res = await performHttpCheck(
+      makeHttpMonitor({ expected_status: 200 }),
+      async () => new Response(tracked.stream, { status: 500 }),
+    );
+    expect(res.status).toBe("down");
+    expect(res.statusCode).toBe(500);
+    expect(res.error).toBe("Expected HTTP 200, got 500");
+    expect(tracked.wasCanceled()).toBe(true);
+  });
+
+  it("caps body inspection at 32 KB and cancels oversized streams during keyword checks", async () => {
+    const chunk = new Uint8Array(16 * 1024).fill(65); // 16 KB of 'A'
+    const tracked = makeTrackedStream([chunk, chunk, chunk, chunk, chunk]); // 80 KB total
+    const res = await performHttpCheck(
+      makeHttpMonitor({ expected_body: "NEVER_PRESENT" }),
+      async () => new Response(tracked.stream, { status: 200 }),
+    );
+    expect(res.status).toBe("down");
+    expect(res.error).toBe("Response body did not contain expected keyword");
+    expect(tracked.wasCanceled()).toBe(true);
+    expect(tracked.getPullCount()).toBeLessThanOrEqual(3);
+  });
+
+  it("classifies 403 and 503 responses with cf-mitigated: challenge and cancels their bodies", async () => {
+    for (const status of [403, 503]) {
+      const tracked = makeTrackedStream();
+      const res = await performHttpCheck(
+        makeHttpMonitor({ expected_status: 200 }),
+        async () =>
+          new Response(tracked.stream, {
+            status,
+            headers: { "CF-Mitigated": "Challenge" },
+          }),
+      );
+      expect(res.status).toBe("down");
+      expect(res.statusCode).toBe(status);
+      expect(res.error).toBe(
+        `Cloudflare challenge (HTTP ${status}, cf-mitigated: challenge) — check Bot Fight Mode / WAF rules`,
+      );
+      expect(tracked.wasCanceled()).toBe(true);
+    }
+  });
+
+  it("preserves standard status mismatch error when cf-mitigated is absent or not challenge", async () => {
+    const res403 = await performHttpCheck(
+      makeHttpMonitor({ expected_status: 200 }),
+      async () => new Response("forbidden", { status: 403 }),
+    );
+    expect(res403.status).toBe("down");
+    expect(res403.error).toBe("Expected HTTP 200, got 403");
+
+    const resOtherHeader = await performHttpCheck(
+      makeHttpMonitor({ expected_status: 200 }),
+      async () => new Response("denied", { status: 403, headers: { "cf-mitigated": "block" } }),
+    );
+    expect(resOtherHeader.status).toBe("down");
+    expect(resOtherHeader.error).toBe("Expected HTTP 200, got 403");
+  });
+});
+
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
