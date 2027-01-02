@@ -15,9 +15,9 @@ export interface CronSubrequestBudget {
   readonly alertReserve: number;
   used(): number;
   remaining(): number;
-  recordSubrequest(count?: number): void;
+  recordSubrequest(count?: number, kind?: "probe" | "other"): void;
   availableForHttpProbes(): number;
-  safeHttpBatchSize(maxConcurrency: number, completedProbes: number): number;
+  safeHttpBatchSize(maxConcurrency: number, completedProbes: number, remainingAlertReserve?: number): number;
   tryReserveSslSlot(usesHttpSubrequests?: boolean): boolean;
   maxAlertSubrequests(watchdogReserve?: number): number;
 }
@@ -37,6 +37,7 @@ export function createCronBudget(opts?: {
   const limit = Math.max(alertReserve + 1, opts?.maxSubrequests ?? defaultLimit);
   let remainingSslSlots = Math.max(0, opts?.maxSslChecks ?? DEFAULT_SSL_CHECKS_PER_CRON);
   let usedSubrequests = 0;
+  let probeSubrequests = 0;
 
   return {
     limit,
@@ -47,16 +48,19 @@ export function createCronBudget(opts?: {
     remaining() {
       return Math.max(0, limit - usedSubrequests);
     },
-    recordSubrequest(count = 1) {
-      usedSubrequests += Math.max(0, count);
+    recordSubrequest(count = 1, kind: "probe" | "other" = "other") {
+      const n = Math.max(0, count);
+      usedSubrequests += n;
+      if (kind === "probe") probeSubrequests += n;
     },
     availableForHttpProbes() {
       return Math.max(0, limit - usedSubrequests - alertReserve);
     },
-    safeHttpBatchSize(maxConcurrency: number, completedProbes: number) {
-      const available = Math.max(0, limit - usedSubrequests - alertReserve);
+    safeHttpBatchSize(maxConcurrency: number, completedProbes: number, remainingAlertReserve = alertReserve) {
+      const reserve = Math.max(0, remainingAlertReserve);
+      const available = Math.max(0, limit - usedSubrequests - reserve);
       if (available <= 0) return 0;
-      const estimatedCost = completedProbes > 0 ? Math.max(1, Math.ceil(usedSubrequests / completedProbes)) : 1;
+      const estimatedCost = completedProbes > 0 ? Math.max(1, Math.ceil(probeSubrequests / completedProbes)) : 1;
       return Math.min(maxConcurrency, Math.floor(available / estimatedCost));
     },
     tryReserveSslSlot(usesHttpSubrequests = true) {

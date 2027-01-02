@@ -36,8 +36,9 @@ async function evaluateHttpMonitor(
   tryReserveSslSlot: () => boolean,
   sslWarnDays: number,
   alertBudget?: AlertDispatchBudget,
+  probeFetch: typeof fetch = fetchImpl,
 ): Promise<SingleCheckOutcome> {
-  const res = await performHttpCheck(monitor, fetchImpl, env);
+  const res = await performHttpCheck(monitor, probeFetch, env);
 
   let sslExpiresAt = monitor.ssl_expires_at;
   let sslLastCheckedAt = monitor.ssl_last_checked_at;
@@ -245,12 +246,16 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   const budget = createCronBudget({ maxChecks });
   const alertBudget: AlertDispatchBudget = { remainingInline: DEFAULT_QUEUE_BATCH };
   const trackedFetch: typeof fetch = (input, init) => {
-    budget.recordSubrequest();
+    budget.recordSubrequest(1, "other");
+    return fetchImpl(input, init);
+  };
+  const trackedProbeFetch: typeof fetch = (input, init) => {
+    budget.recordSubrequest(1, "probe");
     return fetchImpl(input, init);
   };
 
   for (let i = 0; i < dueMonitors.length; ) {
-    const batchSize = budget.safeHttpBatchSize(CONCURRENCY, httpChecked);
+    const batchSize = budget.safeHttpBatchSize(CONCURRENCY, httpChecked, alertBudget.remainingInline);
     if (batchSize <= 0) {
       deferredMonitors = dueMonitors.length - i;
       break;
@@ -267,6 +272,7 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
           () => budget.tryReserveSslSlot(!env.sslLookup),
           sslWarnDays,
           alertBudget,
+          trackedProbeFetch,
         );
         httpChecked++;
         if (outcome.sslChecked) sslChecked++;
