@@ -20,6 +20,8 @@ const BASE_RETRY_MS = 60 * 1000;
 const MAX_RETRY_MS = 60 * 60 * 1000;
 /** Upper bound of deliveries attempted per cron cycle (Workers Free caps subrequests per invocation). */
 export const DEFAULT_QUEUE_BATCH = 10;
+/** Upper bound of retries attempted for any single channel in one cron tick so a dead webhook cannot starve others. */
+const DEFAULT_MAX_RETRIES_PER_CHANNEL = 2;
 
 /** Shared mutable budget bounding inline alert fetches across a single cron invocation. */
 export interface AlertDispatchBudget {
@@ -212,22 +214,29 @@ export interface QueueRunResult {
   failed: number;
 }
 
-/** Retries due `pending` deliveries (oldest first). Called once per cron cycle. */
+/** Retries due `pending` deliveries in fair round-robin order across channels with a per-channel cap. */
 export async function processAlertQueue(
   env: Env,
   nowMs = Date.now(),
   fetchImpl: typeof fetch = fetch,
   limit = DEFAULT_QUEUE_BATCH,
+  maxPerChannel = DEFAULT_MAX_RETRIES_PER_CHANNEL,
 ): Promise<QueueRunResult> {
-  if (limit <= 0) return { attempted: 0, sent: 0, retrying: 0, failed: 0 };
+  if (limit <= 0 || maxPerChannel <= 0) return { attempted: 0, sent: 0, retrying: 0, failed: 0 };
 
   const { results } = await env.DB.prepare(
-    `SELECT id, channel_ref, payload, attempts FROM alert_deliveries
-     WHERE status = 'pending' AND next_attempt_at <= ?
-     ORDER BY created_at ASC, id ASC
+    `SELECT id, channel_ref, payload, attempts
+     FROM (
+       SELECT id, channel_ref, payload, attempts, created_at,
+              ROW_NUMBER() OVER (PARTITION BY channel_ref ORDER BY created_at ASC, id ASC) AS channel_rank
+       FROM alert_deliveries
+       WHERE status = 'pending' AND next_attempt_at <= ?
+     )
+     WHERE channel_rank <= ?
+     ORDER BY channel_rank ASC, created_at ASC, id ASC
      LIMIT ?`,
   )
-    .bind(nowMs, limit)
+    .bind(nowMs, maxPerChannel, limit)
     .all<Pick<AlertDeliveryRow, "id" | "channel_ref" | "payload" | "attempts">>();
 
   const outcomes = await Promise.all(results.map((row) => attemptDelivery(env, row, nowMs, fetchImpl)));

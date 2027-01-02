@@ -224,4 +224,5 @@ export const es = {
   importFailedPlain: "La importación falló — revisa el formato del archivo",
   importedSummary: "Importados {m} monitores, {a} alertas desde {src}{skip}",
   skippedSuffix: " ({n} omitidos)",
+  cfProxiedTitle: "Objetivo detrás del proxy de Cloudflare (misma red que los checks en Workers)",
 } satisfies PartialMessages;

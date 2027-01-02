@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createCronBudget } from "../src/domain/cron-budget.js";
 import { computeDowntimeMs, computeUptimePct } from "../src/domain/metrics.js";
 import { clampThreshold, computeNextMonitorState, shouldWriteCheckLog } from "../src/domain/monitor-policy.js";
 import { html, raw } from "../src/ui/html.js";
@@ -122,5 +123,27 @@ describe("auto-escaping html tagged template helper", () => {
     expect(rendered).toBe(
       '<div title="&lt;img src=x onerror=&quot;alert(1)&quot;&gt;">&lt;img src=x onerror=&quot;alert(1)&quot;&gt;<span class="pill up">OK</span>&lt;a&gt;<b>ok</b></div>',
     );
+  });
+});
+
+describe("domain/cron-budget", () => {
+  it("caps synchronous SSL reservations and preserves alert reserve", () => {
+    const budget = createCronBudget({ maxSubrequests: 20, maxSslChecks: 3, alertReserve: 10 });
+    expect(budget.availableForHttpProbes()).toBe(10);
+    expect(budget.tryReserveSslSlot()).toBe(true);
+    expect(budget.tryReserveSslSlot()).toBe(true);
+    expect(budget.tryReserveSslSlot()).toBe(true);
+    expect(budget.tryReserveSslSlot()).toBe(false);
+
+    budget.recordSubrequest(10);
+    expect(budget.availableForHttpProbes()).toBe(0);
+    expect(budget.maxAlertSubrequests(1)).toBe(9);
+  });
+
+  it("refuses HTTP SSL slot when remaining probe headroom is below CT fallback cost", () => {
+    const budget = createCronBudget({ maxSubrequests: 15, maxSslChecks: 3, alertReserve: 10 });
+    budget.recordSubrequest(4); // only 1 subrequest left before alertReserve
+    expect(budget.tryReserveSslSlot(true)).toBe(false);
+    expect(budget.tryReserveSslSlot(false)).toBe(true);
   });
 });

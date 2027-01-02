@@ -224,4 +224,5 @@ export const ptBR = {
   importFailedPlain: "Importação falhou — verifique o formato do arquivo",
   importedSummary: "Importados {m} monitores, {a} alertas de {src}{skip}",
   skippedSuffix: " ({n} ignorados)",
+  cfProxiedTitle: "Alvo atrás do proxy da Cloudflare (mesma rede dos checks no Workers)",
 } satisfies PartialMessages;

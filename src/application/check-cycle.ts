@@ -1,4 +1,5 @@
 import { type AlertDispatchBudget, DEFAULT_QUEUE_BATCH, enqueueAlert, processAlertQueue } from "../alert-queue.js";
+import { createCronBudget } from "../domain/cron-budget.js";
 import {
   computeNextMonitorState,
   DAY_MS,
@@ -13,6 +14,7 @@ import { pingPeerWatchdog, verifyDownWithPeer } from "../infrastructure/peer-cli
 import { lookupSslExpiryMs, SSL_RETRY_BACKOFF_MS } from "../infrastructure/ssl-inspector.js";
 import { logEvent } from "../log.js";
 import type { Env, MonitorRow } from "../types.js";
+import { markHeartbeatDown } from "./heartbeat-service.js";
 import { flushExpiredSilences, handleStatusTransition, queueStillDownReminders } from "./incident-lifecycle.js";
 import { pruneExpiredRecords } from "./retention.js";
 
@@ -31,7 +33,7 @@ async function evaluateHttpMonitor(
   monitor: MonitorRow,
   nowMs: number,
   fetchImpl: typeof fetch,
-  allowSslCheck: boolean,
+  tryReserveSslSlot: () => boolean,
   sslWarnDays: number,
   alertBudget?: AlertDispatchBudget,
 ): Promise<SingleCheckOutcome> {
@@ -45,10 +47,10 @@ async function evaluateHttpMonitor(
   // Rate-limit SSL checks: 24h when known, 15m retry when previously unavailable
   const sslCooldownMs = sslExpiresAt ? DAY_MS : SSL_RETRY_BACKOFF_MS;
   if (
-    allowSslCheck &&
     monitor.check_ssl === 1 &&
     monitor.url?.startsWith("https://") &&
-    (!sslLastCheckedAt || nowMs - sslLastCheckedAt > sslCooldownMs)
+    (!sslLastCheckedAt || nowMs - sslLastCheckedAt > sslCooldownMs) &&
+    tryReserveSslSlot()
   ) {
     sslChecked = true;
     try {
@@ -115,11 +117,12 @@ async function evaluateHttpMonitor(
     nowMs,
   });
 
+  const cfProxied = res.cfProxied == null ? (monitor.cf_proxied ?? 0) : res.cfProxied ? 1 : 0;
   const stmts: D1PreparedStatement[] = [
     env.DB.prepare(
       `UPDATE monitors
        SET status = ?, consecutive_failures = ?, consecutive_successes = ?, last_checked_at = ?, last_latency_ms = ?,
-           last_error = ?, ssl_expires_at = ?, ssl_last_checked_at = ?, ssl_alerted = ?, updated_at = ?
+           last_error = ?, cf_proxied = ?, ssl_expires_at = ?, ssl_last_checked_at = ?, ssl_alerted = ?, updated_at = ?
        WHERE id = ?`,
     ).bind(
       effectiveStatus,
@@ -128,6 +131,7 @@ async function evaluateHttpMonitor(
       nowMs,
       res.latencyMs,
       loggedError,
+      cfProxied,
       sslExpiresAt,
       sslLastCheckedAt,
       sslAlerted,
@@ -177,22 +181,11 @@ export async function checkSingleMonitor(
 ): Promise<SingleCheckOutcome> {
   const sslWarnDays = Math.max(Number(env.SSL_WARN_DAYS || "14"), 1);
   if (monitor.type === "http") {
-    return evaluateHttpMonitor(env, monitor, nowMs, fetchImpl, true, sslWarnDays);
+    return evaluateHttpMonitor(env, monitor, nowMs, fetchImpl, () => true, sslWarnDays);
   }
 
   if (isHeartbeatExpired(monitor, nowMs)) {
-    const reason = `Missed expected heartbeat (interval ${monitor.interval_sec}s + ${monitor.grace_sec}s grace).`;
-    if (monitor.status !== "down") {
-      await env.DB.batch([
-        env.DB.prepare(
-          `UPDATE monitors SET status = 'down', last_checked_at = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-        ).bind(nowMs, reason, nowMs, monitor.id),
-        env.DB.prepare(
-          `INSERT INTO check_logs (monitor_id, status, error, checked_at) VALUES (?, 'down', ?, ?)`,
-        ).bind(monitor.id, reason, nowMs),
-      ]);
-      await handleStatusTransition(env, monitor, "down", reason, null, nowMs, fetchImpl);
-    }
+    const reason = await markHeartbeatDown(env, monitor, nowMs, fetchImpl);
     return {
       status: "down",
       rawStatus: "down",
@@ -247,15 +240,34 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
 
   let httpChecked = 0;
   let sslChecked = 0;
+  let deferredMonitors = 0;
   const CONCURRENCY = 6;
+  const budget = createCronBudget({ maxChecks });
   const alertBudget: AlertDispatchBudget = { remainingInline: DEFAULT_QUEUE_BATCH };
+  const trackedFetch: typeof fetch = (input, init) => {
+    budget.recordSubrequest();
+    return fetchImpl(input, init);
+  };
 
-  for (let i = 0; i < dueMonitors.length; i += CONCURRENCY) {
-    const batch = dueMonitors.slice(i, i + CONCURRENCY);
+  for (let i = 0; i < dueMonitors.length; ) {
+    const batchSize = budget.safeHttpBatchSize(CONCURRENCY, httpChecked);
+    if (batchSize <= 0) {
+      deferredMonitors = dueMonitors.length - i;
+      break;
+    }
+    const batch = dueMonitors.slice(i, i + batchSize);
+    i += batch.length;
     await Promise.all(
       batch.map(async (monitor) => {
-        const allowSsl = sslChecked < 3;
-        const outcome = await evaluateHttpMonitor(env, monitor, nowMs, fetchImpl, allowSsl, sslWarnDays, alertBudget);
+        const outcome = await evaluateHttpMonitor(
+          env,
+          monitor,
+          nowMs,
+          trackedFetch,
+          () => budget.tryReserveSslSlot(!env.sslLookup),
+          sslWarnDays,
+          alertBudget,
+        );
         httpChecked++;
         if (outcome.sslChecked) sslChecked++;
       }),
@@ -271,29 +283,22 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
   for (const hb of hbRows.results) {
     heartbeatsChecked++;
     if (isHeartbeatExpired(hb, nowMs) && hb.status !== "down") {
-      const reason = `Missed expected heartbeat (interval ${hb.interval_sec}s + ${hb.grace_sec}s grace).`;
-      await env.DB.batch([
-        env.DB.prepare(
-          `UPDATE monitors SET status = 'down', last_checked_at = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-        ).bind(nowMs, reason, nowMs, hb.id),
-        env.DB.prepare(
-          `INSERT INTO check_logs (monitor_id, status, error, checked_at) VALUES (?, 'down', ?, ?)`,
-        ).bind(hb.id, reason, nowMs),
-      ]);
-      await handleStatusTransition(env, hb, "down", reason, null, nowMs, fetchImpl, alertBudget);
+      await markHeartbeatDown(env, hb, nowMs, trackedFetch, alertBudget);
     }
   }
 
   // 3. Expire finished maintenance windows, queue STILL DOWN reminders, then retry due deliveries
-  await flushExpiredSilences(env, nowMs, fetchImpl, alertBudget);
-  const remindersQueued = await queueStillDownReminders(env, nowMs, fetchImpl, 5, alertBudget);
-  const queue = await processAlertQueue(env, nowMs, fetchImpl, alertBudget.remainingInline);
+  await flushExpiredSilences(env, nowMs, trackedFetch, alertBudget);
+  const remindersQueued = await queueStillDownReminders(env, nowMs, trackedFetch, 5, alertBudget);
+  const watchdogReserve = env.PEER_HEARTBEAT_URL?.trim() ? 1 : 0;
+  const retryLimit = Math.min(alertBudget.remainingInline, budget.maxAlertSubrequests(watchdogReserve));
+  const queue = await processAlertQueue(env, nowMs, trackedFetch, retryLimit);
 
   // 4. Prune old check_logs, resolved incidents, finished deliveries and expired login attempts once per hour
   await pruneExpiredRecords(env, nowMs, retentionDays);
 
   // 5. Optional watchdog ping to a federated peer instance (zero-cost dead-man's switch for Toudai itself)
-  await pingPeerWatchdog(env, fetchImpl);
+  await pingPeerWatchdog(env, trackedFetch);
 
   const result = {
     httpChecked,
@@ -303,39 +308,11 @@ export async function runCronCycle(env: Env, nowMs = Date.now(), fetchImpl: type
     alertsRetried: queue.attempted,
     alertsDeliveredOnRetry: queue.sent,
   };
-  logEvent("check_cycle_finish", { duration_ms: Date.now() - cycleStartedAt, ...result });
+  logEvent("check_cycle_finish", {
+    duration_ms: Date.now() - cycleStartedAt,
+    subrequestsUsed: budget.used(),
+    deferredMonitors,
+    ...result,
+  });
   return result;
-}
-
-export async function recordHeartbeatPing(env: Env, token: string, nowMs = Date.now()): Promise<MonitorRow | null> {
-  const monitor = await env.DB.prepare(
-    "SELECT * FROM monitors WHERE type = 'heartbeat' AND ping_token = ?",
-  )
-    .bind(token)
-    .first<MonitorRow>();
-
-  if (!monitor) return null;
-
-  await env.DB.batch([
-    env.DB.prepare(
-      `UPDATE monitors
-       SET status = 'up', consecutive_failures = 0, consecutive_successes = 0,
-           last_ping_at = ?, last_checked_at = ?, last_error = NULL, updated_at = ?
-       WHERE id = ?`,
-    ).bind(nowMs, nowMs, nowMs, monitor.id),
-    env.DB.prepare(
-      `INSERT INTO check_logs (monitor_id, status, checked_at) VALUES (?, 'up', ?)`,
-    ).bind(monitor.id, nowMs),
-  ]);
-
-  await handleStatusTransition(env, monitor, "up", "Heartbeat received", null, nowMs);
-  return {
-    ...monitor,
-    status: "up",
-    consecutive_failures: 0,
-    consecutive_successes: 0,
-    last_ping_at: nowMs,
-    last_checked_at: nowMs,
-    last_error: null,
-  };
 }

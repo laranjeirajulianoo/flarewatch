@@ -224,6 +224,7 @@ export const en = {
   importFailedPlain: "Import failed — check file format",
   importedSummary: "Imported {m} monitors, {a} alerts from {src}{skip}",
   skippedSuffix: " ({n} skipped)",
+  cfProxiedTitle: "Target is behind Cloudflare proxy (same network as Workers checks)",
 } as const;
 
 /** Every UI message key, derived from the English dictionary. */

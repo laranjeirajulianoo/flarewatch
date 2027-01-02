@@ -2,7 +2,8 @@
  * Compatibility facade re-exporting check cycle, domain policies, and infrastructure probes.
  * Implementation lives in src/domain/, src/infrastructure/, and src/application/.
  */
-export { checkSingleMonitor, recordHeartbeatPing, runCronCycle } from "./application/check-cycle.js";
+export { checkSingleMonitor, runCronCycle } from "./application/check-cycle.js";
+export { recordHeartbeatPing } from "./application/heartbeat-service.js";
 export {
   getMinIntervalSec,
   isHeartbeatExpired,

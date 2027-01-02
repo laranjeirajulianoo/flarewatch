@@ -15,6 +15,12 @@ export interface HttpCheckResult {
   statusCode: number | null;
   latencyMs: number;
   error: string | null;
+  cfProxied?: boolean | null;
+}
+
+function isCloudflareProxied(res: Response): boolean {
+  if (res.headers.get("cf-ray")) return true;
+  return res.headers.get("server")?.toLowerCase() === "cloudflare";
 }
 
 async function cancelBody(res: Response | null): Promise<void> {
@@ -93,10 +99,12 @@ export async function performHttpCheck(
       : monitor.request_headers;
     const customHeaders = parseStoredRequestHeaders(rawHeaders);
 
+    const hasCacheControl = Object.keys(customHeaders).some((k) => k.toLowerCase() === "cache-control");
     let currentUrl = validated.url;
     let method = monitor.method || "GET";
     let headers: Record<string, string> = {
       "User-Agent": TOUDAI_USER_AGENT,
+      ...(hasCacheControl ? {} : { "Cache-Control": "no-cache" }),
       ...customHeaders,
     };
 
@@ -105,6 +113,7 @@ export async function performHttpCheck(
       res = await fetchImpl(currentUrl.toString(), {
         method,
         redirect: "manual",
+        cache: "no-store",
         headers,
         signal: controller.signal,
       });
@@ -163,6 +172,7 @@ export async function performHttpCheck(
     }
 
     const latencyMs = Date.now() - started;
+    const cfProxied = isCloudflareProxied(res);
     if (res.status !== expectedStatus) {
       await cancelBody(res);
       const error = isCloudflareChallenge(res)
@@ -173,6 +183,7 @@ export async function performHttpCheck(
         statusCode: res.status,
         latencyMs,
         error,
+        cfProxied,
       };
     }
 
@@ -185,6 +196,7 @@ export async function performHttpCheck(
           statusCode: res.status,
           latencyMs,
           error: "Response body did not contain expected keyword",
+          cfProxied,
         };
       }
     } else {
@@ -196,6 +208,7 @@ export async function performHttpCheck(
       statusCode: res.status,
       latencyMs,
       error: null,
+      cfProxied,
     };
   } catch (err) {
     const latencyMs = Date.now() - started;
@@ -204,6 +217,7 @@ export async function performHttpCheck(
       statusCode: null,
       latencyMs,
       error: classifyNetworkError(err, timeoutMs),
+      cfProxied: null,
     };
   } finally {
     clearTimeout(timer);

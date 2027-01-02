@@ -1933,3 +1933,233 @@ describe("anti-flapping recovery_threshold and cron alert dispatch budget", () =
     }
   });
 });
+
+describe("Workers Free subrequest protection, per-channel retry fairness, and CF proxy detection", () => {
+  it("strictly caps concurrent SSL/CT lookups at 3 per cron tick without Promise.all race", async () => {
+    const h = setup();
+    try {
+      const now = 1_766_910_000_000;
+      for (let i = 1; i <= 6; i++) {
+        await h.env.DB.prepare(
+          `INSERT INTO monitors
+           (id, name, type, url, method, expected_status, timeout_ms, interval_sec, grace_sec,
+            check_ssl, is_public, is_paused, status, created_at, updated_at)
+           VALUES (?, ?, 'http', ?, 'GET', 200, 5000, 60, 60, 1, 1, 0, 'pending', ?, ?)`,
+        )
+          .bind(`ssl-${i}`, `SSL ${i}`, `https://ssl-${i}.example.com/`, now - 120_000, now - 120_000)
+          .run();
+      }
+
+      let ctCalls = 0;
+      const mockFetch: typeof fetch = async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("api.certspotter.com") || url.includes("crt.sh")) {
+          ctCalls++;
+          return new Response(JSON.stringify([{ not_after: "2027-06-01T00:00:00Z" }]), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response("ok", { status: 200 });
+      };
+
+      const res = await runCronCycle(h.env, now, mockFetch);
+      expect(res.httpChecked).toBe(6);
+      expect(res.sslChecked).toBe(3);
+      expect(ctCalls).toBe(3);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("defers remaining HTTP monitors before hitting Cloudflare Workers 50-subrequest limit on redirect-heavy targets", async () => {
+    const h = setup();
+    try {
+      const now = 1_766_920_000_000;
+      for (let i = 1; i <= 12; i++) {
+        await h.env.DB.prepare(
+          `INSERT INTO monitors
+           (id, name, type, url, method, expected_status, timeout_ms, interval_sec, grace_sec,
+            check_ssl, is_public, is_paused, status, created_at, updated_at)
+           VALUES (?, ?, 'http', ?, 'GET', 200, 5000, 60, 60, 0, 1, 0, 'pending', ?, ?)`,
+        )
+          .bind(`redir-${i}`, `Redir ${i}`, `https://redir-${i}.example.com/hop/0`, now - 120_000, now - 120_000)
+          .run();
+      }
+
+      let fetches = 0;
+      const mockFetch: typeof fetch = async (input) => {
+        fetches++;
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        const hop = Number(url.pathname.split("/").pop() || "0");
+        if (hop < 4) {
+          return new Response(null, { status: 302, headers: { location: `/hop/${hop + 1}` } });
+        }
+        return new Response("ok", { status: 200 });
+      };
+
+      const res1 = await runCronCycle(h.env, now, mockFetch);
+      expect(fetches).toBeLessThanOrEqual(45);
+      expect(res1.httpChecked).toBeLessThan(12);
+
+      // Next tick picks up the deferred monitors (oldest last_checked_at = NULL first)
+      fetches = 0;
+      const res2 = await runCronCycle(h.env, now + 60_000, mockFetch);
+      expect(fetches).toBeLessThanOrEqual(45);
+      expect(res1.httpChecked + res2.httpChecked).toBeGreaterThanOrEqual(12);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("caps retries per channel so a dead webhook cannot starve healthy alert channels", async () => {
+    const h = setup();
+    try {
+      const now = 1_766_930_000_000;
+      await h.env.DB.prepare(
+        `INSERT INTO alert_channels (id, name, type, url, is_enabled, created_at, updated_at)
+         VALUES ('ch-dead', 'Dead Webhook', 'generic', 'https://dead.example.com/hook', 1, 1, 1),
+                ('ch-ok', 'Healthy Webhook', 'generic', 'https://ok.example.com/hook', 1, 1, 1)`,
+      ).run();
+
+      const payload = JSON.stringify({
+        monitorName: "API",
+        monitorType: "http",
+        target: "https://api.example.com",
+        event: "down",
+        reason: "503",
+        timestampMs: now,
+      });
+      // Queue 6 older pending rows for dead channel and 2 newer rows for healthy channel
+      for (let i = 0; i < 6; i++) {
+        await h.env.DB.prepare(
+          `INSERT INTO alert_deliveries
+           (channel_ref, monitor_id, event, payload, status, attempts, next_attempt_at, created_at, updated_at)
+           VALUES ('ch-dead', NULL, 'down', ?, 'pending', 1, ?, ?, ?)`,
+        )
+          .bind(payload, now - 10_000, now - 60_000 + i, now - 10_000)
+          .run();
+      }
+      for (let i = 0; i < 2; i++) {
+        await h.env.DB.prepare(
+          `INSERT INTO alert_deliveries
+           (channel_ref, monitor_id, event, payload, status, attempts, next_attempt_at, created_at, updated_at)
+           VALUES ('ch-ok', NULL, 'down', ?, 'pending', 1, ?, ?, ?)`,
+        )
+          .bind(payload, now - 5_000, now - 10_000 + i, now - 5_000)
+          .run();
+      }
+
+      let deadAttempts = 0;
+      let okAttempts = 0;
+      const mockFetch: typeof fetch = async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("dead.example.com")) {
+          deadAttempts++;
+          return new Response("down", { status: 500 });
+        }
+        okAttempts++;
+        return new Response("ok", { status: 200 });
+      };
+
+      const res = await processAlertQueue(h.env, now, mockFetch, 10);
+      expect(deadAttempts).toBe(2);
+      expect(okAttempts).toBe(2);
+      expect(res.sent).toBe(2);
+      expect(res.retrying).toBe(2);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("sends cache-bypass headers and detects/preserves Cloudflare-proxied target status", async () => {
+    const h = setup();
+    try {
+      const now = 1_766_940_000_000;
+      await h.env.DB.prepare(
+        `INSERT INTO monitors
+         (id, name, type, url, method, expected_status, timeout_ms, interval_sec, grace_sec,
+          check_ssl, is_public, is_paused, status, created_at, updated_at)
+         VALUES ('cf-1', 'CF Site', 'http', 'https://cf.example.com/', 'GET', 200, 5000, 60, 60, 0, 1, 0, 'pending', ?, ?),
+                ('orig-1', 'Origin Site', 'http', 'https://orig.example.com/', 'GET', 200, 5000, 60, 60, 0, 1, 0, 'pending', ?, ?)`,
+      )
+        .bind(now - 120_000, now - 120_000, now - 120_000, now - 120_000)
+        .run();
+
+      const seenInits: Array<{ url: string; cache?: string; cacheControl?: string }> = [];
+      const mockFetch: typeof fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenInits.push({ url, cache: init?.cache, cacheControl: headers["Cache-Control"] });
+        if (url.includes("cf.example.com")) {
+          return new Response("ok", { status: 200, headers: { "cf-ray": "8abc123-GRU", server: "cloudflare" } });
+        }
+        return new Response("ok", { status: 200, headers: { server: "nginx" } });
+      };
+
+      await runCronCycle(h.env, now, mockFetch);
+      expect(seenInits.every((s) => s.cache === "no-store" && s.cacheControl === "no-cache")).toBe(true);
+
+      const rows1 = await h.env.DB.prepare("SELECT id, cf_proxied FROM monitors ORDER BY id ASC").all<{
+        id: string;
+        cf_proxied: number;
+      }>();
+      expect(Object.fromEntries(rows1.results.map((r) => [r.id, r.cf_proxied]))).toEqual({
+        "cf-1": 1,
+        "orig-1": 0,
+      });
+
+      // Network failure during outage must preserve previously detected cf_proxied = 1
+      const failFetch: typeof fetch = async () => {
+        throw new Error("connection reset");
+      };
+      await runCronCycle(h.env, now + 65_000, failFetch);
+      const cfRow = await h.env.DB.prepare("SELECT cf_proxied FROM monitors WHERE id = 'cf-1'").first<{
+        cf_proxied: number;
+      }>();
+      expect(cfRow?.cf_proxied).toBe(1);
+    } finally {
+      h.close();
+    }
+  });
+
+  it("cancels unused response body streams immediately when expected_body is not set or status mismatches", async () => {
+    const h = setup();
+    try {
+      const now = 1_766_950_000_000;
+      await h.env.DB.prepare(
+        `INSERT INTO monitors
+         (id, name, type, url, method, expected_status, timeout_ms, interval_sec, grace_sec,
+          check_ssl, is_public, is_paused, status, created_at, updated_at)
+         VALUES ('cancel-ok', 'Cancel OK', 'http', 'https://ok.example.com/', 'GET', 200, 5000, 60, 60, 0, 1, 0, 'pending', ?, ?),
+                ('cancel-err', 'Cancel Err', 'http', 'https://err.example.com/', 'GET', 200, 5000, 60, 60, 0, 1, 0, 'pending', ?, ?)`,
+      )
+        .bind(now - 120_000, now - 120_000, now - 120_000, now - 120_000)
+        .run();
+
+      let canceledCount = 0;
+      const makeStreamResponse = (status: number) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("x".repeat(1024)));
+            },
+            cancel() {
+              canceledCount++;
+            },
+          }),
+          { status },
+        );
+
+      const mockFetch: typeof fetch = async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        return makeStreamResponse(url.includes("ok.example.com") ? 200 : 503);
+      };
+
+      await runCronCycle(h.env, now, mockFetch);
+      expect(canceledCount).toBe(2);
+    } finally {
+      h.close();
+    }
+  });
+});

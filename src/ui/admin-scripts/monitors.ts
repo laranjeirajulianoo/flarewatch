@@ -50,12 +50,13 @@ export function renderAdminMonitorsScript(): string {
             sslHtml = html\`<span class="pill \${sslCls} mono num">\${sslTxt}</span>\`;
           }
           const privBadge = m.is_public === 0 ? '<span class="pill private">' + L.private + '</span>' : '';
+          const cfBadge = m.cf_proxied ? html\`<span class="pill muted mono" title="\${L.cfProxiedTitle}">CF</span>\` : '';
           const isSilenced = m.silenced_until != null && m.silenced_until > nowMs;
           const silenceBadge = isSilenced
             ? html\`<span class="pill warn" title="\${fmt(L.silencedUntilTitle, { t: fmtUtcShort(m.silenced_until) })}">\${L.silenced} · \${fmtDurationMs(m.silenced_until - nowMs)}</span>\`
             : '';
           return html\`<tr class="mon-row" onclick="onMonitorRowClick(event,'\${m.id}')">
-            <td><div class="mon-name-row"><button type="button" class="mon-open-btn" onclick="openMonitorDetail('\${m.id}')">\${m.name}</button>\${raw(privBadge)}\${raw(silenceBadge)}</div><span class="target-sub mono">\${m.url || pingUrl || ''}</span></td>
+            <td><div class="mon-name-row"><button type="button" class="mon-open-btn" onclick="openMonitorDetail('\${m.id}')">\${m.name}</button>\${raw(privBadge)}\${raw(cfBadge)}\${raw(silenceBadge)}</div><span class="target-sub mono">\${m.url || pingUrl || ''}</span></td>
             <td><span class="pill \${m.type === 'heartbeat' ? 'teal' : 'muted'} mono">\${String(m.type).toUpperCase()}</span></td>
             <td><span class="pill \${pillCls}"><span class="dot \${pillCls}"></span>\${pillTxt}</span></td>
             <td style="text-align:right">\${raw(uptimeHtml)}</td>

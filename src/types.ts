@@ -63,6 +63,7 @@ export interface MonitorRow {
   last_ping_at: number | null;
   last_latency_ms: number | null;
   last_error: string | null;
+  cf_proxied?: number;
   created_at: number;
   updated_at: number;
 }
